@@ -71,9 +71,11 @@ An ask:
 1. Makes a request id (`k` plus the time in ms and a counter, base 36).
 2. Posts a pending KOTA card with that id (`message post --pending --id <id> --title KOTA`).
 3. Sends the text on stdin to `ssh -o BatchMode=yes -o ConnectTimeout=8 <ssh> <kota_ask> --id <id>` (15 s budget). The text is never in an argv.
-4. If ssh fails, posts `KOTA ask failed: <reason>` as the reply to the pending card, so the hourglass does not stay.
+4. If ssh fails, posts `KOTA ask failed: <reason>` as the reply to the pending card, so the hourglass does not stay. The reason names the target and keeps ssh's own last line, so a Mac that cannot reach KOTA says why: `KOTA ask failed: unreachable at me@server (ssh: Could not resolve hostname …)`, `KOTA ask failed: unreachable at me@server: timed out after 15 s`, or `KOTA ask failed: kota-ask on me@server exited 1 (…)`. `flick kota ask` exits 1 with the same reason, and the ask view's text shows it after `failed:`.
 
 KOTA's reply (`flick --host <laptop> message post --reply-to <id> ...`) replaces the pending card. A question can have at most 2000 characters. `ssh` needs key-based login to `ssh` (BatchMode never prompts).
+
+`ssh` must be a name that resolves on every network you use Flick on. A bare host name such as `me@server` resolves only where your DNS search domain knows it (at home, with MagicDNS); off the home network ssh cannot resolve it, and the card says `Could not resolve hostname`. A tailnet name, e.g. `me@server.example.ts.net`, works anywhere Tailscale is up. `dash` is a URL for the same reason: give it the tailnet name too.
 
 ## Network
 
@@ -111,7 +113,8 @@ Unit tests cover the presence model, the menu model and the ask argv with fake c
 - [ ] **Open Chat from the hotkey.** Press the hotkey: the first row is **Open Chat** and the footer says `↵ opens chat`. Press ↵: the launcher hides and the chat window shows on its last thread. Press the hotkey, type `hi`: the rows are **Ask KOTA: hi** then **Open Chat**, and the footer says `↵ sends`.
 - [ ] **Ask from the hotkey.** Press the hotkey, type `smoke test: reply ok`, press ↵. A pending KOTA card appears at once. KOTA's reply replaces it. `flick kota status` polls fast (the glyph tracks KOTA within 15 s) for 3 minutes.
 - [ ] **Ask from the CLI.** `flick kota ask "smoke test from the cli"` prints `Asked KOTA (k…): queued for KOTA (…)` (kota-ask's last line) and exits 0.
-- [ ] **Ask failure.** Set `ssh = "me@nonexistent-host"` and reload. `flick kota ask hi` exits 1 with ssh's error. The pending card turns into `KOTA ask failed: <reason>`. Restore `ssh`.
+- [ ] **Ask failure.** Set `ssh = "me@nonexistent-host"` and reload. `flick kota ask hi` exits 1 with `kota ask: unreachable at me@nonexistent-host (ssh: Could not resolve hostname …)`. The pending card turns into the same reason, and the ask view's text shows it after `failed:`. Restore `ssh`.
+- [ ] **Ask failure off the home network.** With the laptop on another network and Tailscale up, set `ssh` to a bare host name and ask: the card says `unreachable at <name> (ssh: Could not resolve hostname …)`, never nothing. Set `ssh` to the tailnet name (`me@my-server.example.ts.net`), reload and ask: it goes out, so the name was the cause.
 - [ ] **Degraded.** Make one kota-dash `/ok` check false (or stop kota-dash). Within two rounds the glyph is `K~`, and the menu shows `Checks: <name> failing` (`dash` when kota-dash is stopped). Restore it.
 - [ ] **Down and its notification.** In a test herdr session, or with `cwd` pointed at a directory with no Claude pane, wait two rounds (about 15 s after the first). The glyph turns `K×`, and one notification says `KOTA is down` / `herdr on my-server has no KOTA pane`. No second notification comes while it stays down. Restore `cwd`.
 - [ ] **Offline, no notification.** Turn off Wi-Fi (or quit Tailscale). After two rounds the glyph is `K-`, and no notification is posted. Turn the network back on and choose **Refresh Now**: the glyph returns.

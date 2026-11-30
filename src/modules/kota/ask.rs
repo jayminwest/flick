@@ -11,7 +11,10 @@
 //!    --id <id>` (15 s). The text is never in an argv: ssh would re-parse it through a
 //!    remote shell.
 //! 4. If ssh fails: `message post --reply-to <id> --title KOTA -- "KOTA ask failed: …"`,
-//!    so the hourglass does not stay, and the ask's answer is the error.
+//!    so the hourglass does not stay, and the ask's answer is the error. The reason names
+//!    the target and keeps ssh's own line (`unreachable at me@server (ssh: Could not
+//!    resolve hostname …)`, `ssh_reason`), so a Mac off the home network shows why it
+//!    could not reach KOTA instead of nothing.
 //!
 //! A failed pending post (step 2) does not stop the ask: KOTA's reply then shows as a
 //! plain message. The module keeps the last `HISTORY` asks in memory only.
@@ -128,6 +131,27 @@ fn outcome(what: &str, out: Result<Exit, String>) -> Result<String, String> {
     })
 }
 
+/// Why the ssh child did not get the question to KOTA, named for the card and the view: the
+/// target it tried, and ssh's own last stderr line, which says what went wrong (`ssh: Could
+/// not resolve hostname …`, `Connection refused`, `Operation timed out`). ssh exits 255 when
+/// it could not connect or log in, so that is the host being unreachable; any other non-zero
+/// exit is kota-ask's own answer. A child the budget or a signal ended never reached it.
+pub fn ssh_reason(s: &Settings, out: Result<Exit, String>) -> String {
+    let target = &s.ssh;
+    let exit = match out {
+        Ok(exit) => exit,
+        Err(e) => return format!("unreachable at {target}: {e}"),
+    };
+    match (exit.code, last_line(&exit.stderr)) {
+        (Some(255), Some(line)) => format!("unreachable at {target} ({line})"),
+        (Some(255), None) => format!("unreachable at {target}: ssh exited 255"),
+        (Some(code), Some(line)) => format!("kota-ask on {target} exited {code} ({line})"),
+        (Some(code), None) => format!("kota-ask on {target} exited {code}"),
+        (None, Some(line)) => format!("unreachable at {target}: ssh was killed ({line})"),
+        (None, None) => format!("unreachable at {target}: ssh was killed"),
+    }
+}
+
 /// A self-call to this Flick, retried once when it was busy.
 fn post(argv: &[String], hooks: Hooks) -> Result<String, String> {
     let first = outcome("flick", (hooks.run)(argv, POST_BUDGET));
@@ -145,7 +169,11 @@ fn post(argv: &[String], hooks: Hooks) -> Result<String, String> {
 pub fn send(id: &str, text: &str, s: &Settings, hooks: Hooks) -> Result<String, String> {
     let exe = (hooks.exe)();
     let placeholder = exe.as_deref().map_err(String::clone).and_then(|exe| post(&pending_argv(exe, id, text), hooks));
-    let sent = outcome("ssh", (hooks.feed)(&ssh_argv(s, id), text, SSH_BUDGET));
+    // Exit 0 is kota-ask's answer (its last stdout line); anything else says why not.
+    let sent = match (hooks.feed)(&ssh_argv(s, id), text, SSH_BUDGET) {
+        Ok(exit) if exit.code == Some(0) => outcome("ssh", Ok(exit)),
+        out => Err(ssh_reason(s, out)),
+    };
     match (sent, placeholder) {
         (Ok(answer), Ok(_)) => Ok(answer),
         (Ok(answer), Err(e)) => Ok(format!("{answer} (no pending card: {e})")),
