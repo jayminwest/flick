@@ -5,7 +5,7 @@ use crate::modules::llm::openai::{Chat, Role, Turn, Usage, chat_body};
 use crate::modules::llm::testkit::{self, HOOKS, PATIENT, sent};
 
 fn server(host: &str) -> Server {
-    Server { name: host.into(), url: format!("http://{host}"), private: false, api_key: String::new() }
+    Server { name: host.into(), url: format!("http://{host}"), api_key: String::new() }
 }
 
 fn wait_until(what: &str, mut cond: impl FnMut() -> bool) {

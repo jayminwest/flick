@@ -125,19 +125,16 @@ fn the_model_pick_is_kept_across_a_restart() {
     drop(m);
     assert_eq!(f.store.llm_pick(), Some(("mlx".into(), "gemma-3-12b-it-4bit".into())));
     // Flick restarted: the root item, the picker and a new chat use the kept pick.
-    let mut m = llm(&format!("{MLX}{VAULT}"));
+    let mut m = llm(MLX);
     assert_eq!(f.cx("", |cx| m.items(cx))[0].subtitle, "mlx · gemma-3-12b-it-4bit");
     queue(Note::Key(Command::New));
     event(&mut f, &mut m);
     assert_eq!(m.chat.thread.as_ref().unwrap().model, "gemma-3-12b-it-4bit");
-    // A pick whose server left the config (or went private) is not used.
-    for gone in [String::from("[[llm.servers]]\nname = \"ollama\"\nurl = \"http://mlx\"\n"), format!("{VAULT}{MLX}")] {
-        let server = if gone.contains("vault") { "vault" } else { "mlx" };
-        f.store.llm_set_pick(server, "gemma").unwrap();
-        let mut m = llm(&format!("[llm]\ndefault_model = \"q\"\n{gone}"));
-        let item = f.cx("", |cx| m.items(cx)).remove(0);
-        assert!(item.subtitle.ends_with(" · q"), "{}", item.subtitle);
-    }
+    // A pick whose server left the config is not used.
+    f.store.llm_set_pick("mlx", "gemma").unwrap();
+    let mut m = llm("[llm]\ndefault_model = \"q\"\n[[llm.servers]]\nname = \"ollama\"\nurl = \"http://mlx\"\n");
+    let item = f.cx("", |cx| m.items(cx)).remove(0);
+    assert!(item.subtitle.ends_with(" · q"), "{}", item.subtitle);
     // A pick made before the store was read wins over the kept one.
     f.store.llm_set_pick("mlx", "kept").unwrap();
     let mut m = llm(MLX);
@@ -150,19 +147,11 @@ fn the_model_pick_is_kept_across_a_restart() {
 }
 
 #[test]
-fn the_picker_never_picks_a_private_server() {
-    let mut f = Fx::new();
-    let (mut m, _) = picker(&mut f);
-    let vault = ItemId::new(ID, "model:vault/qwen3-30b-a3b-4bit");
-    assert!(matches!(f.cx("", |cx| m.activate(&vault, cx)), Outcome::Stay(None)));
-    assert_eq!(m.chat.pick, None);
-}
-
-#[test]
 fn a_kept_chat_whose_server_left_moves_to_the_default_one() {
     let mut f = Fx::new();
-    let mut m = llm(&format!("[llm]\ndefault_model = \"q\"\n{MLX}{VAULT}"));
-    for (gone, why) in [("old", "llm: no server \"old\""), ("vault", "llm: vault is private; only the private chat talks to it")] {
+    let mut m = llm(&format!("[llm]\ndefault_model = \"q\"\n{MLX}"));
+    {
+        let (gone, why) = ("old", "llm: no server \"old\"");
         keep(&f, gone, gone, "hi");
         take_log();
         f.cx("", |cx| m.activate(&thread_item(gone), cx));
@@ -174,9 +163,6 @@ fn a_kept_chat_whose_server_left_moves_to_the_default_one() {
         let (t, _) = f.store.llm_thread(gone).unwrap();
         assert_eq!((t.server.as_str(), t.model.as_str()), ("mlx", "q"));
     }
-    // Nothing of the chat ever went to the private server.
-    let private = sent("http://mlx:11235/v1/chat/completions");
-    assert!(!private.iter().any(|s| String::from_utf8_lossy(&s.stdin).contains("moved-0e41")));
 }
 
 #[test]
@@ -195,13 +181,13 @@ fn a_reload_while_the_chat_shows_moves_it_on_the_next_prompt() {
 }
 
 #[test]
-fn with_no_normal_server_left_a_prompt_goes_back() {
+fn with_no_server_a_prompt_goes_back() {
     let mut f = Fx::new();
-    let mut m = llm(VAULT);
+    let mut m = llm("[llm]\nhistory = true");
     queue(Note::Submit("nowhere".into()));
     event(&mut f, &mut m);
     assert_eq!(only("input", &take_log()), ["nowhere"]);
-    assert_eq!(m.chat.notice.as_deref(), Some("llm: every server is private"));
+    assert_eq!(m.chat.notice.as_deref(), Some("llm: no servers; add a [[llm.servers]] table to config.toml"));
     assert!(m.chat.waiting.is_none());
 }
 

@@ -1,4 +1,4 @@
-//! What of a normal chat goes to the model (flick-5dfe), pure: the newest turns that fit
+//! What of a chat goes to the model (flick-5dfe), pure: the newest turns that fit
 //! `[llm] context_chars`, counted in characters with the system prompt. The prompt just sent
 //! always goes, even alone past the budget, and what is sent never starts with a reply (chat
 //! templates expect a user turn first). The thread itself keeps every message.

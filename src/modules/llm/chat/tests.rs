@@ -12,7 +12,6 @@ use crate::modules::llm::testkit::{self, HOOKS, UI, blur, closed, queue, sent, s
 use crate::modules::llm::{ID, store::Chats};
 
 const MLX: &str = "[[llm.servers]]\nname = \"mlx\"\nurl = \"http://mlx\"\n";
-const VAULT: &str = "[[llm.servers]]\nname = \"vault\"\nurl = \"http://mlx:11235\"\nprivate = true\n";
 
 /// A store that lives across calls, as flick.db does.
 struct Fx {
@@ -33,7 +32,7 @@ impl Fx {
 }
 
 fn llm(text: &str) -> Llm {
-    let mut m = Llm::with_hooks(HOOKS, UI, testkit::PRIVATE);
+    let mut m = Llm::with_hooks(HOOKS, UI);
     m.configure(&parse(text).unwrap().section(ID).unwrap().unwrap()).unwrap();
     take_log();
     m
@@ -96,13 +95,11 @@ fn thread_ids_are_base36_time_and_a_counter() {
 }
 
 #[test]
-fn without_a_normal_server_there_is_no_item_hotkey_or_window() {
-    for text in ["[llm]\nhotkey = \"cmd+KeyL\"", &format!("[llm]\nhotkey = \"cmd+KeyL\"\n{VAULT}")] {
-        let mut m = llm(text);
+fn without_a_server_there_is_no_item_hotkey_or_window() {
+    {
+        let mut m = llm("[llm]\nhotkey = \"cmd+KeyL\"");
         let mut f = Fx::new();
-        // Only the private chat's item, with a server of any kind (`private_chat`).
-        let items: Vec<String> = f.cx("", |cx| m.items(cx)).iter().map(|i| i.id.to_string()).collect();
-        assert!(items.iter().all(|i| i == "llm:private"), "{text}: {items:?}");
+        assert!(f.cx("", |cx| m.items(cx)).is_empty());
         assert!(m.hotkeys().is_empty());
         event(&mut f, &mut m);
         assert!(take_log().is_empty());
@@ -312,7 +309,7 @@ fn the_model_list_decides_the_first_send() {
 }
 
 /// flick-72b5: the server was down when the window opened, then started. The next prompt
-/// asks for the list again instead of failing on the old error (as the private chat does).
+/// asks for the list again instead of failing on the old error.
 #[test]
 fn a_prompt_after_a_failed_list_asks_again_and_sends() {
     let mut f = Fx::new();
@@ -335,21 +332,25 @@ fn a_prompt_after_a_failed_list_asks_again_and_sends() {
 #[test]
 fn the_root_item_offers_the_picker_and_the_history() {
     let mut f = Fx::new();
-    let mut m = llm(&format!("{MLX}{VAULT}"));
+    let mut m = llm(MLX);
     let item = f.cx("", |cx| m.items(cx)).remove(0);
     assert_eq!((item.id.as_str(), item.title.as_str(), item.subtitle.as_str()), ("llm:chat", "Local Model Chat", "mlx · first listed model"));
     let keys: Vec<_> = f.cx("", |cx| m.actions(&item.id, cx)).into_iter().map(|a| a.key).collect();
     assert_eq!(keys, ["models", "threads"]);
     assert!(matches!(f.cx("", |cx| m.act(&item.id, "models", cx)), Outcome::Push(ListView { name, .. }) if name == "models"));
     assert!(matches!(f.cx("", |cx| m.act(&item.id, "nope", cx)), Outcome::Stay(None)));
-    assert!(f.cx("", |cx| m.actions(&ItemId::new(ID, "private"), cx)).is_empty());
+    assert!(f.cx("", |cx| m.actions(&ItemId::new(ID, "nope"), cx)).is_empty());
     assert!(f.cx("", |cx| m.open("nope", cx)).is_none());
+    // A view that is not the module's stays empty.
+    let mut other = ListView::new(ID, "nope");
+    f.cx("", |cx| m.refresh(&mut other, cx));
+    assert!(other.items.is_empty());
 }
 
-/// A module over `mlx`, `down` and a private server, with the models view open and every
+/// A module over `mlx` and `down`, with the models view open and every
 /// list landed.
 fn picker(f: &mut Fx) -> (Llm, ListView) {
-    let mut m = llm(&format!("{MLX}[[llm.servers]]\nname = \"down\"\nurl = \"http://down\"\n{VAULT}"));
+    let mut m = llm(&format!("{MLX}[[llm.servers]]\nname = \"down\"\nurl = \"http://down\"\n"));
     // Before the lists land each server says it is loading; after, its models or its error.
     let mut view = ListView::new(ID, "models");
     f.cx("", |cx| m.refresh(&mut view, cx));
@@ -366,7 +367,7 @@ fn picker(f: &mut Fx) -> (Llm, ListView) {
 }
 
 #[test]
-fn the_model_picker_lists_each_normal_servers_models_or_its_error() {
+fn the_model_picker_lists_each_servers_models_or_its_error() {
     let mut f = Fx::new();
     let (mut m, view) = picker(&mut f);
     let rows: Vec<(&str, &str)> = view.items.iter().map(|i| (i.id.as_str(), i.subtitle.as_str())).collect();

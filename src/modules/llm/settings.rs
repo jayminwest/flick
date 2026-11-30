@@ -18,27 +18,25 @@ pub const MAX_CONTEXT: usize = 10_000_000;
 pub struct Settings {
     /// OpenAI-compatible servers, in picker order; none by default.
     pub servers: Vec<Server>,
-    /// The normal server a new chat uses (`""`: the first normal server).
+    /// The server a new chat uses (`""`: the first server).
     pub default_server: String,
     /// The model a new chat uses (`""`: the first one the server lists).
     pub default_model: String,
     /// Sent as the first message of every chat (`""`: none).
     pub system_prompt: String,
-    /// Keep normal chats in flick.db. Private chats are never kept.
+    /// Keep chats in flick.db.
     pub history: bool,
-    /// The most normal chats kept; saving one past it drops the oldest (1 to 10000).
+    /// The most chats kept; saving one past it drops the oldest (1 to 10000).
     pub max_threads: usize,
     /// The reply's token cap sent with each request (0: the server's default).
     pub max_tokens: u32,
-    /// The most characters of a normal chat sent with each prompt, `system_prompt` included:
+    /// The most characters of a chat sent with each prompt, `system_prompt` included:
     /// the newest messages that fit, at least the prompt itself (0: the whole chat).
     pub context_chars: usize,
     /// Seconds one reply may take, start to end (1 to 3600).
     pub timeout_secs: u64,
     /// Shows or hides the chat window; unbound by default.
     pub hotkey: Option<String>,
-    /// Shows or hides the private chat window; unbound by default.
-    pub private_hotkey: Option<String>,
 }
 
 impl Default for Settings {
@@ -54,7 +52,6 @@ impl Default for Settings {
             context_chars: 48_000,
             timeout_secs: 300,
             hotkey: None,
-            private_hotkey: None,
         }
     }
 }
@@ -66,10 +63,6 @@ pub struct Server {
     pub name: String,
     /// Base URL, `http(s)://host:port`, with or without a trailing `/v1`.
     pub url: String,
-    /// Only the private chat may use it, and the private chat may use nothing else. Your
-    /// assertion that the server keeps nothing; Flick cannot check it.
-    #[serde(default)]
-    pub private: bool,
     /// Sent as `Authorization: Bearer <key>` (`""`: none), through a 0600 curl config file,
     /// never curl's argv (`keyfile`).
     #[serde(default)]
@@ -83,7 +76,6 @@ impl std::fmt::Debug for Server {
         f.debug_struct("Server")
             .field("name", &self.name)
             .field("url", &self.url)
-            .field("private", &self.private)
             .field("api_key", &key)
             .finish()
     }
@@ -127,14 +119,8 @@ impl Settings {
                 return Err(format!("[llm]: server \"{}\": api_key {why}", s.name));
             }
         }
-        if !self.default_server.is_empty() {
-            match self.servers.iter().find(|s| s.name == self.default_server) {
-                None => return Err(format!("[llm]: default_server \"{}\" is not in [[llm.servers]]", self.default_server)),
-                Some(s) if s.private => {
-                    return Err(format!("[llm]: default_server \"{}\" is private; name a normal server", s.name));
-                }
-                Some(_) => {}
-            }
+        if !self.default_server.is_empty() && !self.servers.iter().any(|s| s.name == self.default_server) {
+            return Err(format!("[llm]: default_server \"{}\" is not in [[llm.servers]]", self.default_server));
         }
         if !(1..=MAX_TIMEOUT).contains(&self.timeout_secs) {
             return Err(format!("[llm]: timeout_secs must be 1 to {MAX_TIMEOUT}"));
@@ -148,43 +134,16 @@ impl Settings {
         Ok(self)
     }
 
-    /// The normal (not private) server called `name`, or the default one for `None`.
-    pub fn normal(&self, name: Option<&str>) -> Result<&Server, String> {
-        if self.servers.is_empty() {
-            return Err("llm: no servers; add a [[llm.servers]] table to config.toml".into());
-        }
+    /// The server called `name`, or the default one for `None`.
+    pub fn server(&self, name: Option<&str>) -> Result<&Server, String> {
+        let first = self.servers.first().ok_or("llm: no servers; add a [[llm.servers]] table to config.toml")?;
         let default = Some(self.default_server.as_str());
-        let found = match name.filter(|n| !n.is_empty()).or(default).filter(|n| !n.is_empty()) {
-            Some(n) => self.servers.iter().find(|s| s.name == n).ok_or_else(|| format!("llm: no server \"{n}\""))?,
-            None => self.servers.iter().find(|s| !s.private).ok_or("llm: every server is private")?,
-        };
-        if found.private {
-            return Err(format!("llm: {} is private; only the private chat talks to it", found.name));
+        match name.filter(|n| !n.is_empty()).or(default).filter(|n| !n.is_empty()) {
+            Some(n) => self.servers.iter().find(|s| s.name == n).ok_or_else(|| format!("llm: no server \"{n}\"")),
+            None => Ok(first),
         }
-        Ok(found)
-    }
-
-    /// The private server called `name`, or the first private one for `None`. Never a normal
-    /// server: with no private server the private chat refuses instead of falling back.
-    pub fn private(&self, name: Option<&str>) -> Result<&Server, String> {
-        let mut private = self.servers.iter().filter(|s| s.private);
-        let found = match name.filter(|n| !n.is_empty()) {
-            None => private.next().ok_or(NO_PRIVATE)?,
-            Some(n) => match self.servers.iter().find(|s| s.name == n) {
-                None => return Err(format!("llm: no server \"{n}\"")),
-                Some(s) if !s.private => {
-                    return Err(format!("llm: {n} is not private; the private chat never uses it"));
-                }
-                Some(s) => s,
-            },
-        };
-        Ok(found)
     }
 }
-
-/// Why the private chat cannot start with no private server.
-pub const NO_PRIVATE: &str = "llm: no private server, so private chat is off; add a [[llm.servers]] \
-    table with private = true (it never falls back to a normal server)";
 
 #[cfg(test)]
 mod tests {
@@ -196,7 +155,7 @@ mod tests {
     }
 
     const TWO: &str = "[[llm.servers]]\nname = \"mlx\"\nurl = \"https://mac:11234/\"\n\
-        [[llm.servers]]\nname = \"vault\"\nurl = \"https://mac:11235/v1\"\nprivate = true\n";
+        [[llm.servers]]\nname = \"alt\"\nurl = \"https://mac:11235/v1\"\n";
 
     #[test]
     fn the_example_documents_every_key() {
@@ -210,8 +169,8 @@ mod tests {
         assert_eq!(s, Settings::default());
         assert!(s.servers.is_empty());
         assert_eq!((s.history, s.max_threads, s.max_tokens, s.timeout_secs, s.context_chars), (true, 100, 0, 300, 48_000));
-        assert_eq!((&s.hotkey, &s.private_hotkey), (&None, &None));
-        assert_eq!(s.normal(None).unwrap_err(), "llm: no servers; add a [[llm.servers]] table to config.toml");
+        assert_eq!(s.hotkey, None);
+        assert_eq!(s.server(None).unwrap_err(), "llm: no servers; add a [[llm.servers]] table to config.toml");
     }
 
     #[test]
@@ -219,7 +178,6 @@ mod tests {
         let s = settings(TWO).unwrap();
         assert_eq!(s.servers[0].endpoint("models"), "https://mac:11234/v1/models");
         assert_eq!(s.servers[1].endpoint("chat/completions"), "https://mac:11235/v1/chat/completions");
-        assert!(!s.servers[0].private && s.servers[1].private);
         assert_eq!(s.servers[0].key(), None);
     }
 
@@ -238,32 +196,23 @@ mod tests {
     }
 
     #[test]
-    fn normal_picks_a_named_or_default_server_never_a_private_one() {
+    fn server_picks_a_named_or_default_server() {
         let s = settings(TWO).unwrap();
-        assert_eq!(s.normal(None).unwrap().name, "mlx");
-        assert_eq!(s.normal(Some("")).unwrap().name, "mlx");
-        assert_eq!(s.normal(Some("mlx")).unwrap().name, "mlx");
-        assert_eq!(s.normal(Some("vault")).unwrap_err(), "llm: vault is private; only the private chat talks to it");
-        assert_eq!(s.normal(Some("nope")).unwrap_err(), "llm: no server \"nope\"");
-        let private_only = "[[llm.servers]]\nname = \"vault\"\nurl = \"http://h:1\"\nprivate = true\n";
-        assert_eq!(settings(private_only).unwrap().normal(None).unwrap_err(), "llm: every server is private");
-        let named = settings(&format!("[llm]\ndefault_server = \"mlx\"\n{TWO}")).unwrap();
-        assert_eq!(named.normal(None).unwrap().name, "mlx");
+        assert_eq!(s.server(None).unwrap().name, "mlx");
+        assert_eq!(s.server(Some("")).unwrap().name, "mlx");
+        assert_eq!(s.server(Some("alt")).unwrap().name, "alt");
+        assert_eq!(s.server(Some("nope")).unwrap_err(), "llm: no server \"nope\"");
+        let named = settings(&format!("[llm]\ndefault_server = \"alt\"\n{TWO}")).unwrap();
+        assert_eq!(named.server(None).unwrap().name, "alt");
+        assert_eq!(named.server(Some("mlx")).unwrap().name, "mlx");
     }
 
+    /// The private chat is gone: its keys are unknown now, not silently ignored.
     #[test]
-    fn private_picks_only_a_private_server_and_never_falls_back() {
-        let s = settings(TWO).unwrap();
-        assert_eq!(s.private(None).unwrap().name, "vault");
-        assert_eq!(s.private(Some("")).unwrap().name, "vault");
-        assert_eq!(s.private(Some("vault")).unwrap().name, "vault");
-        assert_eq!(s.private(Some("mlx")).unwrap_err(), "llm: mlx is not private; the private chat never uses it");
-        assert_eq!(s.private(Some("nope")).unwrap_err(), "llm: no server \"nope\"");
-        // Normal servers only, a default_server set, or none at all: refused, no fallback.
-        let normal = "[llm]\ndefault_server = \"mlx\"\n[[llm.servers]]\nname = \"mlx\"\nurl = \"http://h:1\"\n";
-        assert_eq!(settings(normal).unwrap().private(None).unwrap_err(), NO_PRIVATE);
-        assert_eq!(settings("").unwrap().private(None).unwrap_err(), NO_PRIVATE);
-        assert!(NO_PRIVATE.contains("private = true") && !NO_PRIVATE.contains("  "));
+    fn the_removed_private_keys_are_refused() {
+        assert!(settings("[llm]\nprivate_hotkey = \"cmd+KeyP\"").unwrap_err().contains("unknown field `private_hotkey`"));
+        let server = "[[llm.servers]]\nname = \"a\"\nurl = \"http://h\"\nprivate = true\n";
+        assert!(settings(server).unwrap_err().contains("unknown field `private`"));
     }
 
     #[test]
@@ -278,8 +227,6 @@ mod tests {
             assert_eq!(err(&one("a", url)), want);
         }
         assert_eq!(err("[llm]\ndefault_server = \"x\""), "[llm]: default_server \"x\" is not in [[llm.servers]]");
-        let private = format!("[llm]\ndefault_server = \"vault\"\n{TWO}");
-        assert_eq!(err(&private), "[llm]: default_server \"vault\" is private; name a normal server");
         assert_eq!(err("[llm]\ntimeout_secs = 0"), "[llm]: timeout_secs must be 1 to 3600");
         assert_eq!(err("[llm]\ntimeout_secs = 3601"), "[llm]: timeout_secs must be 1 to 3600");
         assert!(err("[llm]\nnope = 1").starts_with("[llm]: unknown field `nope`"));

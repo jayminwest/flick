@@ -1,7 +1,5 @@
-//! The normal chat's history (flick-6a0d): tables `llm_threads` and `llm_messages`, the
-//! model pick (`llm_pick`, flick-5dfe), and the only SQL that touches them. Private chats never
-//! reach this file: `PrivateSession` has no store handle, and the private chat takes no `Cx`.
-
+//! The chat's history (flick-6a0d): tables `llm_threads` and `llm_messages`, the
+//! model pick (`llm_pick`, flick-5dfe), and the only SQL that touches them.
 use rusqlite::{Row, params};
 
 use crate::core::store::Store;
@@ -15,7 +13,7 @@ pub const MIGRATIONS: &[&str] = &[
     // 'failed' (`error` says why).
     "CREATE TABLE llm_threads (id TEXT PRIMARY KEY, server TEXT NOT NULL, model TEXT NOT NULL, title TEXT NOT NULL, created INTEGER NOT NULL, updated INTEGER NOT NULL);
      CREATE TABLE llm_messages (thread TEXT NOT NULL, seq INTEGER NOT NULL, ts INTEGER NOT NULL, role TEXT NOT NULL, model TEXT NOT NULL, body TEXT NOT NULL, state TEXT, error TEXT, PRIMARY KEY (thread, seq));",
-    // The normal chat's last pick in the `models` view (flick-5dfe): one row, a normal
+    // The chat's last pick in the `models` view (flick-5dfe): one row, a
     // server's name and a model id, no chat text.
     "CREATE TABLE llm_pick (id INTEGER PRIMARY KEY CHECK (id = 1), server TEXT NOT NULL, model TEXT NOT NULL);",
 ];
@@ -105,7 +103,7 @@ pub struct Save<'a> {
     pub keep: usize,
 }
 
-/// The normal chat's history on the shared store.
+/// The chat's history on the shared store.
 pub trait Chats {
     /// Write one message (replacing the one at its `seq`), move the thread to the top, then
     /// drop the oldest threads past `keep` (never this one) with their messages.

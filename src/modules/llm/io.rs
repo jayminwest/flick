@@ -144,7 +144,7 @@ impl Shared {
     }
 
     /// Take a stream's new pieces and its status; an ended stream is forgotten once taken.
-    /// `None`: no such stream. The caller owns the text now (and wipes it if private).
+    /// `None`: no such stream. The caller owns the text now.
     pub fn take(&self, id: u64) -> Option<(Vec<Piece>, Status)> {
         let mut st = self.lock();
         let i = st.streams.iter().position(|s| s.id == id)?;

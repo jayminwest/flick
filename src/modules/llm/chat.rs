@@ -1,4 +1,4 @@
-//! The normal chat window (flick-6a0d): summon and hide, the thread it shows, sending a
+//! The chat window (flick-6a0d): summon and hide, the thread it shows, sending a
 //! prompt, the streamed reply, stop, and history. The real hooks are `wire::UI`; tests use
 //! `testkit::UI`, so no test opens a window.
 //!
@@ -9,10 +9,10 @@
 //! - The thread shown: the one asked for (the `threads` view), else the one shown last, else
 //!   the newest stored (with `history`), else a new one. Its server and model: the last
 //!   picked in the `models` view (kept in `llm_pick` across restarts, flick-5dfe), else
-//!   `default_server` and `default_model`, else the first normal server and the first model
+//!   `default_server` and `default_model`, else the first server and the first model
 //!   it lists (fetched once; a prompt sent before the list lands waits for it). A thread
-//!   whose server is gone from the config (or private now) moves to the default server and
-//!   model, with a notice; it never goes to a private server.
+//!   whose server is gone from the config moves to the default server and
+//!   model, with a notice.
 //! - Return sends: the prompt and the newest of the thread that fits `context_chars`
 //!   (`context::fit`, with `system_prompt`) go to `io::chat`.
 //!   Each `ModuleChanged` takes the stream's new pieces; the reply shows as it arrives and is
@@ -80,8 +80,6 @@ pub enum Command {
     Stop,
     /// ⌘W
     Close,
-    /// ⌘C with nothing selected: only the private chat binds it (`private_chat::binding`).
-    Copy,
 }
 
 /// The command bound to `k`: ⌘ alone with N, . or W.
@@ -231,7 +229,7 @@ impl Llm {
         let (server, model) = if let Some((s, m)) = self.picked() {
             (s.to_string(), m.to_string())
         } else {
-            let server = self.settings.normal(None).map(|s| s.name.clone()).unwrap_or_default();
+            let server = self.settings.server(None).map(|s| s.name.clone()).unwrap_or_default();
             (server, self.settings.default_model.clone())
         };
         let id = (self.chat.ui.new_id)();
@@ -260,19 +258,18 @@ impl Llm {
         }
     }
 
-    /// The pick, while its server is still a normal one in the config.
+    /// The pick, while its server is still in the config.
     pub(super) fn picked(&self) -> Option<(&str, &str)> {
         let (s, m) = self.chat.pick.as_ref()?;
-        self.settings.normal(Some(s)).ok().map(|_| (s.as_str(), m.as_str()))
+        self.settings.server(Some(s)).ok().map(|_| (s.as_str(), m.as_str()))
     }
 
-    /// A shown thread whose server is gone from the config (or is private now) moves to the
-    /// default server and model, and says so (the notice, also returned). With no normal
-    /// server it stays (and refuses).
+    /// A shown thread whose server is gone from the config moves to the default server and
+    /// model, and says so (the notice, also returned). With no server it stays (and refuses).
     fn rehome(&mut self) -> Option<String> {
         let t = self.chat.thread.as_mut()?;
-        let why = self.settings.normal(Some(&t.server)).err()?;
-        let to = self.settings.normal(None).ok()?;
+        let why = self.settings.server(Some(&t.server)).err()?;
+        let to = self.settings.server(None).ok()?;
         (t.server, t.model) = (to.name.clone(), self.settings.default_model.clone());
         self.chat.notice = Some(format!("{why}; this chat now uses {}", to.name));
         self.chat.notice.clone()
@@ -302,7 +299,6 @@ impl Llm {
                     self.new_thread();
                 }
                 Note::Key(Command::Stop) => self.stop(),
-                Note::Key(Command::Copy) => {}
                 Note::Key(Command::Close) => {
                     (self.chat.ui.hide)();
                     self.chat.refocus();
@@ -339,10 +335,10 @@ impl Llm {
         self.retry_waiting(cx);
     }
 
-    /// The server of the shown thread, if it is still a normal one in the config.
+    /// The server of the shown thread, if it is still in the config.
     fn server(&self) -> Result<Server, String> {
         let name = self.chat.thread.as_ref().map(|t| t.server.as_str());
-        self.settings.normal(name).cloned()
+        self.settings.server(name).cloned()
     }
 
     /// Send the waiting prompt once its thread has a model: the thread's, else the first

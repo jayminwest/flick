@@ -7,11 +7,10 @@ use testkit::HOOKS;
 
 const SERVERS: &str = "[[llm.servers]]\nname = \"mlx\"\nurl = \"http://mlx\"\n\
     [[llm.servers]]\nname = \"down\"\nurl = \"http://down/v1\"\n\
-    [[llm.servers]]\nname = \"hang\"\nurl = \"http://hang\"\n\
-    [[llm.servers]]\nname = \"vault\"\nurl = \"http://mlx:11235\"\nprivate = true\n";
+    [[llm.servers]]\nname = \"hang\"\nurl = \"http://hang\"\n";
 
 fn configured(text: &str) -> Result<Llm, String> {
-    let mut m = Llm::with_hooks(HOOKS, testkit::UI, testkit::PRIVATE);
+    let mut m = Llm::with_hooks(HOOKS, testkit::UI);
     m.configure(&parse(text)?.section(ID)?.ok_or("disabled")?)?;
     Ok(m)
 }
@@ -35,7 +34,7 @@ fn without_servers_nothing_runs_and_verbs_say_how_to_add_one() {
 }
 
 #[test]
-fn ping_and_models_ask_a_normal_server() {
+fn ping_and_models_ask_a_server() {
     let mut m = configured(SERVERS).unwrap();
     let ping = command(&mut m, &["ping"], false).unwrap();
     assert!(ping.starts_with("llm: mlx answers in ") && ping.ends_with(" ms (2 models)"), "{ping}");
@@ -53,34 +52,9 @@ fn errors_name_the_server() {
     let down = "llm: down: (7) Failed to connect to down port 80 after 1 ms: Couldn't connect to server (is the server running, and its port published (tailscale serve)?)";
     assert_eq!(command(&mut m, &["ping", "down"], false).unwrap_err(), down);
     assert_eq!(command(&mut m, &["models", "down"], false).unwrap_err(), down);
-    let private = "llm: vault is private; only the private chat talks to it";
-    assert_eq!(command(&mut m, &["ping", "vault"], false).unwrap_err(), private);
-    assert_eq!(command(&mut m, &["models", "vault"], false).unwrap_err(), private);
     assert_eq!(command(&mut m, &["ping", "nope"], false).unwrap_err(), "llm: no server \"nope\"");
     assert!(command(&mut m, &["chat"], false).unwrap_err().contains("llm"));
     assert!(m.verbs().contains("llm ping") && m.verbs().contains("llm models"));
-}
-
-/// flick-72b5: `ping private` reaches a private server with a bodiless `GET /v1/models`
-/// and says only whether it answers; `models` and a plain `ping` still refuse it.
-#[test]
-fn ping_private_asks_only_a_private_server_for_its_list() {
-    let mut m = configured(SERVERS).unwrap();
-    let ping = command(&mut m, &["ping", "private"], false).unwrap();
-    assert!(ping.starts_with("llm: vault answers in ") && ping.ends_with(" ms (2 models)"), "{ping}");
-    assert!(!ping.contains("qwen"), "{ping}");
-    assert_eq!(command(&mut m, &["ping", "private", "vault"], true).unwrap().split(" in ").next(), Some("llm: vault answers"));
-    let sent = testkit::sent("http://mlx:11235/v1/models");
-    assert!(!sent.is_empty() && sent.iter().all(|s| s.stdin.is_empty()));
-    let normal = "llm: mlx is not private; the private chat never uses it";
-    assert_eq!(command(&mut m, &["ping", "private", "mlx"], false).unwrap_err(), normal);
-    assert!(command(&mut m, &["ping", "private", "vault", "x"], false).unwrap_err().contains("llm"));
-    assert!(command(&mut m, &["models", "private"], false).unwrap_err().contains("no server \"private\""));
-    let mut none = configured("[[llm.servers]]\nname = \"mlx\"\nurl = \"http://mlx\"\n").unwrap();
-    assert_eq!(command(&mut none, &["ping", "private"], false).unwrap_err(), settings::NO_PRIVATE);
-    assert!(m.verbs().contains("llm ping private"));
-    // It opens no private session and takes no `Cx` path to the store.
-    assert!(m.private.room.lock().unwrap().is_none());
 }
 
 #[test]

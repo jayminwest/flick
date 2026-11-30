@@ -268,7 +268,7 @@ Sources:
   `dictation` (its recorder and transcription threads, the pill's Esc, and its
   modifier-release poll), `kota` (its poll round, its timer, its ask thread, its menu
   bar item's picks and menu opens, and its minute clock while the item shows), `llm` (its model-list and reply-stream threads, at most
-  one undelivered event at a time, and its chat and private chat windows' handlers; the
+  one undelivered event at a time, and its chat window's handlers; the
   event never carries chat text, `Event` being `Copy`), `app` (its uninstall sizing thread:
   Uninstall… pushes view `app/uninstall`, which lists the paths with "Sizing…" until the
   sizes arrive, and Enter there asks for the confirmation; `app uninstall --dry-run` answers
@@ -544,19 +544,9 @@ child per call on a named thread (`transport.rs`, `io.rs`); Flick links no HTTP 
   kills a call still running past its budget. Request and line buffers are zeroed before
   they are freed (best effort), and so are pieces left in an inbox when a stream is dropped.
   Nothing logs prompts or replies.
-- Private chat core (`private.rs`, flick-56dc): `PrivateSession` holds the transcript in
-  memory only; it has no store handle, no `Serialize` or `Clone` (a test fails to compile if
-  one is added) and a `Debug` with counts only. `PrivateSession::open` takes only a
-  `private = true` server (`Settings::private`); with none it refuses (`NO_PRIVATE`), never
-  falling back to a normal server (`Settings::normal` likewise never returns a private one).
-  Text is moved in (`send`, `absorb`), grown into fresh buffers whose outgrown copies are
-  wiped, and wiped on `clear` and drop. `Wipe` names when the private chat clears it: window
-  closed, `Event::Locked`, `Event::Sleep` (`wipe_on`), config reload, quit, by hand.
 - With no `[[llm.servers]]` nothing runs; `llm ping|models` start a fetch only when asked
   and wait for it at most 3.5 s on the main thread (the child runs on its thread).
-  `llm ping private [server]` (flick-72b5) is the one verb that reaches a private server:
-  the same bodiless `GET /v1/models`, answering only name, time and model count.
-- Normal chat (`chat.rs`, `view.rs`, `views.rs`, flick-6a0d): with a normal server the root
+- Chat (`chat.rs`, `view.rs`, `views.rs`, flick-6a0d): with a server the root
   item `llm:chat` (⌘K: `models` view, `threads` view) and `[llm] hotkey` show the
   `platform::surface` "llm" (`Input::Multi`, not private, built on the first summon, never
   at `Started` or in `configure`); the hotkey hides it when it has the keyboard and returns
@@ -569,34 +559,16 @@ child per call on a named thread (`transport.rs`, `io.rs`); Flick links no HTTP 
   `openai::chat_body` and `io::chat`; one reply at a time.
   ⌘. is `io::cancel` (the reply so far is kept as stopped), ⌘N a new thread (a reply in
   flight is stopped and kept in its own), ⌘W hide. The model is the `models` view's pick
-  (kept in `llm_pick`, read once on first use, ignored while its server is not a normal one),
+  (kept in `llm_pick`, read once on first use, ignored while its server is not in the config),
   else `default_model`, else the first one `/v1/models` lists (fetched on the first send; the
   prompt waits for a list fetched after it, `Chat::asked`, so an old error does not refuse it). `models` lists `llm:model:<server>/<model>` from `State::models`,
   refetched on open; a server's error row `llm:retry:<server>` refetches (a `model:` id naming
-  a private server is refused). `threads` lists `llm:thread:<id>`; its ⌘K `delete` returns a
+  no server is refused). `threads` lists `llm:thread:<id>`; its ⌘K `delete` returns a
   destructive `Confirm` (token `delete:<id>`), and `confirmed` stops and keeps a reply in
   flight on that thread before `llm_delete`, then shows a new chat. A shown thread whose
-  server is gone from the config or private now moves to `Settings::normal(None)` and
-  `default_model` (`chat::rehome`, on load, summon and send) with a notice; never to a
-  private server. All window calls go through `chat::Ui` (`wire::UI`; fakes in
+  server is gone from the config moves to `Settings::server(None)` and
+  `default_model` (`chat::rehome`, on load, summon and send) with a notice. All window calls go through `chat::Ui` (`wire::UI`; fakes in
   `testkit::UI`).
-- Private chat (`private_chat.rs`, flick-c325): the root item `llm:private` (shown with any
-  server) and `[llm] private_hotkey` (bound whenever set) show the private surface
-  "llm-private" (`Spec::private = Some("Private - nothing is saved")`, title "Private
-  Chat") on a `PrivateSession` in `private_chat::Room` (`Arc<Mutex<Option<Open>>>`). With
-  no `private = true` server the item answers `NO_PRIVATE` and the hotkey returns the
-  `private` view saying it; nothing falls back to a normal server. Its handlers queue
-  `chat::Note`s in their own static. Its functions take no `Cx`, so they cannot reach the
-  store; it has no control verb (`llm ping private` only lists models), no notification and no log line; its header and window
-  title never hold chat text. Model: `default_model` if the private server lists it, else
-  the first listed; a prompt sent with no model waits for a list fetched after it (`Open::asked`). ⌘C with nothing selected copies the last reply with
-  `pasteboard::set_text_concealed`. Wipes (drop the session, `io::cancel` its stream and
-  wipe the taken pieces, empty rows and input, notice the `Wipe`): hide (⌘W, Esc, hotkey),
-  ⌘N, `Event::Locked`/`Sleep`, `configure` (only the running module ever had a session),
-  and quit: `wire` installs one `app::on_terminate` hook (and `quit_on_sigterm`) that
-  reaches the room and `io::Shared` through `Weak`s in a static and calls
-  `private_chat::wipe_for_quit` (`try_lock`, never waits). Window calls go through
-  `private_chat::Ui` (`wire::PRIVATE_UI`; fakes in `testkit::PRIVATE`).
 
 ### Key tap
 
@@ -678,15 +650,14 @@ flags changed). Only the `keys` module uses it (`src/modules/keys/wire.rs`).
   message; a chat post never evicts unthreaded history. Migration 4 adds `unread` (1: a post
   nobody asked for, not seen yet) and `dismissed` (NULL, `'user'` or `'timeout'`: how its
   card left the corner), both written by `put_message` and updated by `seen::Seen`.
-- `llm_threads` and `llm_messages` (owner `llm`, `src/modules/llm/store.rs`) hold the normal
+- `llm_threads` and `llm_messages` (owner `llm`, `src/modules/llm/store.rs`) hold the
   chat (flick-6a0d): a thread's server, model, title and times; each message's `seq`, role
   (`user`, `assistant`), model, body and `state` (NULL done, `'stopped'`, `'failed'` with
   `error`). Written only with `[llm] history` on: a prompt when sent, a reply when it ends.
   Each write moves its thread to the top and drops the oldest threads past `max_threads`
   with their messages. Delete Chat removes one thread with its messages (`llm_delete`).
   Migration 2 adds `llm_pick` (flick-5dfe): one row (`id` 1), the `models` view's last
-  server and model, written on each pick regardless of `history`; no chat text. The private
-  chat has no path here.
+  server and model, written on each pick regardless of `history`; no chat text.
 - `tile_hidden` (owner `tile`, migration 1, `src/modules/tile/store.rs`, flick-d330): one row
   per window `tile` parked, by `id` (the `CGWindowID`, valid across a Flick restart), with
   `pid`, `bundle_id` and its frame before parking (`x`, `y`, `w`, `h`). Written before the

@@ -1,14 +1,10 @@
-//! The launcher side of the chats: the root item `llm:chat`, the `models` view (every normal
+//! The launcher side of the chats: the root item `llm:chat`, the `models` view (every
 //! server's models, `llm:model:<server>/<model>`) and the `threads` view (the kept chats,
-//! `llm:thread:<id>`, ⌘K Delete Chat asks first, flick-5dfe) of the normal chat
-//! (flick-6a0d); with no normal server there is no
-//! `llm:chat`. The root item `llm:private` opens the private chat (flick-c325), shown with
-//! any server; with no private server it says `NO_PRIVATE`, as does the `private` view the
-//! private hotkey shows then.
+//! `llm:thread:<id>`, ⌘K Delete Chat asks first, flick-5dfe) of the chat (flick-6a0d); with
+//! no server there is no `llm:chat`.
 
 use super::Llm;
 use super::io::{self, Models};
-use super::settings::NO_PRIVATE;
 use super::store::Chats;
 use crate::core::{Action, Confirm, ConfirmRow, Cx, Icon, Item, ItemId, ListView, Outcome};
 
@@ -18,8 +14,6 @@ pub const CHAT: &str = "chat";
 pub const MODELS: &str = "models";
 /// The thread list's view name (and the root item's action that opens it).
 pub const THREADS: &str = "threads";
-/// The private chat's root item key, and the view that says why it cannot open.
-pub const PRIVATE: &str = "private";
 const MODEL: &str = "model:";
 const THREAD: &str = "thread:";
 const RETRY: &str = "retry:";
@@ -40,26 +34,13 @@ fn ranked(items: Vec<Item>, cx: &mut Cx) -> Vec<Item> {
 }
 
 impl Llm {
-    /// The root items: `llm:chat` with a normal server, `llm:private` with any server.
+    /// The root items: `llm:chat`, with a server.
     pub(super) fn root_items(&self) -> Vec<Item> {
-        let mut items: Vec<Item> = self.chat_item().into_iter().collect();
-        if !self.settings.servers.is_empty() {
-            let subtitle = match self.settings.private(None) {
-                Ok(s) => format!("{} · nothing is saved", s.name),
-                Err(_) => "No private server ([[llm.servers]] private = true)".into(),
-            };
-            items.push(Item {
-                subtitle,
-                accessory: "Command".into(),
-                keywords: ["llm", "model", "chat", "ai", "local", "private", "incognito"].map(String::from).to_vec(),
-                ..Item::new(id(PRIVATE), "Private Model Chat", "Open Private Chat", Icon::symbol("lock"))
-            });
-        }
-        items
+        self.chat_item().into_iter().collect()
     }
 
     fn chat_item(&self) -> Option<Item> {
-        let server = self.settings.normal(None).ok()?;
+        let server = self.settings.server(None).ok()?;
         let (server, model) = self.picked().unwrap_or((server.name.as_str(), self.settings.default_model.as_str()));
         let model = if model.is_empty() { "first listed model" } else { model };
         Some(Item {
@@ -113,21 +94,20 @@ impl Llm {
         }))
     }
 
-    /// A view by name; opening `models` asks every normal server for its list again.
+    /// A view by name; opening `models` asks every server for its list again.
     pub(super) fn view(&self, name: &str) -> Option<ListView> {
         match name {
             MODELS => {
-                for s in self.settings.servers.iter().filter(|s| !s.private) {
+                for s in &self.settings.servers {
                     io::fetch_models(&self.shared, s, self.hooks);
                 }
                 Some(ListView {
                     placeholder: "Search models…".into(),
                     footer: "Models  ·  ↵ chats with it".into(),
-                    empty: "No normal server in [[llm.servers]]".into(),
+                    empty: "No server in [[llm.servers]]".into(),
                     ..ListView::new(super::ID, MODELS)
                 })
             }
-            PRIVATE => Some(ListView { empty: NO_PRIVATE.into(), escape_hides: true, ..ListView::new(super::ID, PRIVATE) }),
             THREADS => Some(ListView {
                 placeholder: "Search chats…".into(),
                 footer: "Local model chats  ·  ↵ opens".into(),
@@ -150,7 +130,7 @@ impl Llm {
     fn model_items(&self) -> Vec<Item> {
         let st = self.shared.lock();
         let mut items = vec![];
-        for s in self.settings.servers.iter().filter(|s| !s.private) {
+        for s in &self.settings.servers {
             let m: Models = st.models.get(&s.name).cloned().unwrap_or_default();
             let row = |key: String, title: String, verb| Item::new(id(key), title, verb, Icon::symbol("server.rack"));
             match m.result {
@@ -195,27 +175,18 @@ impl Llm {
     pub(super) fn enter(&mut self, item: &ItemId, cx: &mut Cx) -> Outcome {
         let key = item.key();
         if let Some(name) = key.strip_prefix(RETRY) {
-            if let Ok(s) = self.settings.normal(Some(name)) {
+            if let Ok(s) = self.settings.server(Some(name)) {
                 io::fetch_models(&self.shared, s, self.hooks);
             }
             return Outcome::Stay(Some(format!("Asking {name} for its models…")));
         }
         if let Some(rest) = key.strip_prefix(MODEL) {
-            let mut normal = self.settings.servers.iter().filter(|s| !s.private);
-            let found = normal.find_map(|s| Some((s.name.clone(), rest.strip_prefix(&format!("{}/", s.name))?)));
+            let found = self.settings.servers.iter().find_map(|s| Some((s.name.clone(), rest.strip_prefix(&format!("{}/", s.name))?)));
             let Some((server, model)) = found else { return Outcome::Stay(None) };
             cx.hide();
             self.pick(&server, model, cx);
             self.summon(None, cx);
             return Outcome::Hide;
-        }
-        if key == PRIVATE {
-            if let Err(e) = self.settings.private(None) {
-                return Outcome::Stay(Some(e));
-            }
-            cx.hide();
-            // The gate passed, so the summon does not fail.
-            return self.private_summon().err().map(Some).map_or(Outcome::Hide, Outcome::Stay);
         }
         let thread = key.strip_prefix(THREAD);
         if thread.is_none() && key != CHAT {
