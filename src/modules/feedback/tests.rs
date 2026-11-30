@@ -64,9 +64,11 @@ fn root_items_and_the_keyword_row() {
     let mut f = feedback(Some(&dir), "");
     let items = test_cx("", |cx| f.items(cx));
     let ids: Vec<_> = items.iter().map(|i| i.id.to_string()).collect();
-    assert_eq!(ids, ["feedback:new", "feedback:list"]);
+    assert_eq!(ids, ["feedback:new", "feedback:list", "feedback:resolved"]);
     assert_eq!(items[0].title, "Add Feedback…");
     assert_eq!((items[0].subtitle.as_str(), items[0].accessory.as_str()), ("Feedback", "Command"));
+    assert_eq!(items[2].title, "Resolved Feedback");
+    assert_eq!((items[2].subtitle.as_str(), items[2].accessory.as_str()), ("Feedback", "Command"));
     assert!(test_cx("fb", |cx| f.direct(cx)).is_empty());
     assert!(test_cx("fb   ", |cx| f.direct(cx)).is_empty());
     assert!(test_cx("fbx hi", |cx| f.direct(cx)).is_empty());
@@ -273,6 +275,71 @@ fn mark_resolved_in_recent_feedback() {
     assert!(matches!(test_cx("", |cx| f.act(&ItemId::new("feedback", "entry/5"), "resolve", cx)), Outcome::Stay(None)));
     assert!(matches!(test_cx("", |cx| f.act(&view.items[0].id, "other", cx)), Outcome::Stay(None)));
     std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// A checkout where `t1` and `t3` are resolved — `t3` before `t1`, and only `t1` with a note.
+fn resolved_checkout() -> (PathBuf, Feedback) {
+    let dir = checkout();
+    let path = dir.join("feedback.jsonl");
+    for (ts, text) in [("t1", "one"), ("t2", "two"), ("t3", "three")] {
+        let e = Entry { ts: ts.into(), text: text.into(), build: SHA.into(), app: None, bundle_id: None, query: None, resolved: None };
+        entry::append(&path, &e).unwrap();
+    }
+    // `three` was resolved before `one`, so it lists second; only `one` has a note.
+    let r1 = Resolved { ts: "2026-10-10T09:00:00-07:00".into(), note: None };
+    let r2 = Resolved { ts: "2026-10-11T09:00:00-07:00".into(), note: Some("flick-1234".into()) };
+    entry::append(&path, &Resolution { resolves: "t3".into(), resolved: r1 }).unwrap();
+    entry::append(&path, &Resolution { resolves: "t1".into(), resolved: r2 }).unwrap();
+    let f = feedback(Some(&dir), "");
+    (dir, f)
+}
+
+#[test]
+fn resolved_feedback_lists_resolved_entries_newest_resolution_first() {
+    let (dir, mut f) = resolved_checkout();
+    let out = test_cx("", |cx| f.activate(&ItemId::new("feedback", "resolved"), cx));
+    assert!(matches!(out, Outcome::Push(ref v) if v.is("feedback", "resolved")));
+    let mut view = test_cx("", |cx| f.open("resolved", cx)).unwrap();
+    assert_eq!(view.placeholder, "Search resolved feedback…");
+    assert_eq!(view.empty, "No resolved feedback yet");
+    test_cx("", |cx| f.refresh(&mut view, cx));
+    let titles: Vec<_> = view.items.iter().map(|i| i.title.as_str()).collect();
+    assert_eq!(titles, ["one", "three"]);
+    let ids: Vec<_> = view.items.iter().map(|i| i.id.to_string()).collect();
+    assert_eq!(ids, ["feedback:resolved/0", "feedback:resolved/1"]);
+    assert_eq!(view.items[0].subtitle, "Resolved 2026-10-11T09:00:00-07:00  ·  flick-1234");
+    assert_eq!(view.items[1].subtitle, "Resolved 2026-10-10T09:00:00-07:00");
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn a_resolved_row_copies_its_text_and_search_filters_the_rows() {
+    let (dir, mut f) = resolved_checkout();
+    let mut view = test_cx("", |cx| f.open("resolved", cx)).unwrap();
+    test_cx("", |cx| f.refresh(&mut view, cx));
+    // A resolved row copies its text, as a Recent Feedback row does, and has no actions.
+    let out = test_cx("", |cx| f.activate(&view.items[1].id, cx));
+    assert!(matches!(out, Outcome::Stay(Some(s)) if s == "Copied feedback"));
+    assert_eq!(COPIED.with(RefCell::take), ["three"]);
+    assert!(test_cx("", |cx| f.actions(&view.items[0].id, cx)).is_empty());
+    // The search field filters the rows.
+    test_cx("one", |cx| f.refresh(&mut view, cx));
+    assert_eq!(view.items.iter().map(|i| i.title.as_str()).collect::<Vec<_>>(), ["one"]);
+    // Recent Feedback still lists the open note only.
+    let mut recent = test_cx("", |cx| f.open("recent", cx)).unwrap();
+    test_cx("", |cx| f.refresh(&mut recent, cx));
+    assert_eq!(recent.items.iter().map(|i| i.title.as_str()).collect::<Vec<_>>(), ["two"]);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn an_unresolved_file_lists_no_resolved_rows() {
+    let empty = checkout();
+    let mut f = feedback(Some(&empty), "");
+    let mut view = test_cx("", |cx| f.open("resolved", cx)).unwrap();
+    test_cx("", |cx| f.refresh(&mut view, cx));
+    assert!(view.items.is_empty());
+    std::fs::remove_dir_all(empty).unwrap();
 }
 
 #[test]
