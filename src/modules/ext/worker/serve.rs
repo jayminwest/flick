@@ -106,3 +106,6 @@ pub fn serve(ext: &Spec, job: Job, inbox: &Inbox, shared: &Shared, calls: &Recei
         (job.post)();
     }
 }
+
+#[cfg(test)]
+mod tests;
