@@ -11,7 +11,7 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use super::*;
-use crate::modules::ext::proto::Reply;
+use crate::modules::ext::proto::{Parsed, Reply};
 
 /// Runs of the `wake` event so far: the first runs until it is stopped, the next answers.
 static WAKES: AtomicU64 = AtomicU64::new(0);
