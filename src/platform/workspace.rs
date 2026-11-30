@@ -31,7 +31,7 @@ pub fn open_url(url: &str) {
     }
 }
 
-/// Ask `NSWorkspace` to open `url` and return at once: the request goes to LaunchServices and
+/// Ask `NSWorkspace` to open `url` and return at once: the request goes to `LaunchServices` and
 /// its answer comes on a run loop turn of its own. Never `openURL:`, which returns only once
 /// the open has finished: for a bundle macOS quarantined, that is when the user has answered
 /// the "downloaded from the Internet" prompt, with the caller's main thread blocked all the
