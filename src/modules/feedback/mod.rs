@@ -1,11 +1,13 @@
 //! Module `feedback`: quick notes about Flick, appended to a local JSON Lines file
 //! (`entry.rs`; default `feedback.jsonl` in the checkout this Flick was built from, which
 //! the repo's .gitignore lists). Ids are `feedback:new` (Add Feedback…, form `new`),
-//! `feedback:list` (Recent Feedback, view `recent`), `feedback:save` (the `<keyword> <text>`
-//! row and the `write` view's row; the text rides in the id's `arg`) and `feedback:entry/<n>`
-//! (rows of `recent`, which do not record use; ⌘K Mark Resolved). Resolved entries leave
-//! `recent` and `ls` (`ls --all` shows them). Table `[feedback]`: `file` (default the
-//! checkout's), `keyword` (default `fb`), `hotkey` (unbound by default) opens view `write`.
+//! `feedback:list` (Recent Feedback, view `recent`), `feedback:resolved` (Resolved Feedback,
+//! view `resolved`), `feedback:save` (the `<keyword> <text>` row and the `write` view's row;
+//! the text rides in the id's `arg`), `feedback:entry/<n>` (rows of `recent`, which do not
+//! record use; ⌘K Mark Resolved) and `feedback:resolved/<n>` (rows of `resolved`, newest
+//! resolution first; no actions). Resolved entries leave `recent` and `ls` (`ls --all` shows
+//! them). Table `[feedback]`: `file` (default the checkout's), `keyword` (default `fb`),
+//! `hotkey` (unbound by default) opens view `write`.
 
 mod entry;
 #[cfg(test)]
@@ -24,9 +26,14 @@ use wire::{App, Env};
 
 /// Rows in Recent Feedback.
 const RECENT: usize = 50;
+/// Rows in Resolved Feedback.
+const RESOLVED_ROWS: usize = 50;
 /// `flick feedback ls` without `--limit`.
 const LS_LIMIT: usize = 20;
+/// Rows of view `recent`; ids are permanent.
 const ENTRY: &str = "entry/";
+/// Rows of view `resolved`: a key of its own, so the two views never share a row id.
+const RESOLVED: &str = "resolved/";
 
 #[derive(Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -111,6 +118,21 @@ impl Feedback {
         entry::read(&self.path().unwrap_or_default(), RECENT, false).unwrap_or_default()
     }
 
+    /// The entries `resolved` lists, newest resolution first: row `resolved/<n>` is the nth.
+    /// A missing file lists none, as in `recent`.
+    fn resolved_entries(&self) -> Vec<Entry> {
+        let path = self.path().unwrap_or_default();
+        let mut entries: Vec<Entry> = entry::read(&path, usize::MAX, true)
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|e| e.resolved.is_some())
+            .collect();
+        // Newest resolution first; equal times keep the file's order.
+        entries.sort_by(|a, b| resolved_ts(b).cmp(resolved_ts(a)));
+        entries.truncate(RESOLVED_ROWS);
+        entries
+    }
+
     /// Save from the launcher: hide on success, a status line on failure.
     fn save_and_hide(&self, text: &str, cx: &mut Cx) -> Outcome {
         match self.save(text, true, None) {
@@ -139,8 +161,8 @@ impl Feedback {
     }
 
     fn recent(&self, cx: &mut Cx) -> Vec<Item> {
-        let entries = self.open_entries();
-        let items: Vec<Item> = entries
+        let items: Vec<Item> = self
+            .open_entries()
             .into_iter()
             .enumerate()
             .map(|(i, e)| Item {
@@ -153,12 +175,29 @@ impl Feedback {
                 )
             })
             .collect();
-        // Keep newest first for equal scores.
-        let n = items.len();
-        cx.ranker.rank(cx.query, items, |i| {
-            let pos = i.id.key().strip_prefix(ENTRY).and_then(|k| k.parse::<usize>().ok()).unwrap_or(n);
-            -(pos as f64) * 1e-3
-        })
+        rank_rows(cx, ENTRY, items)
+    }
+
+    /// Rows of `resolved`: the text, then when it was resolved and the resolve note.
+    fn resolved(&self, cx: &mut Cx) -> Vec<Item> {
+        let items: Vec<Item> = self
+            .resolved_entries()
+            .into_iter()
+            .enumerate()
+            .map(|(i, e)| {
+                let subtitle = resolved_subtitle(&e);
+                Item {
+                    subtitle,
+                    ..Item::new(
+                        ItemId::new("feedback", format!("{RESOLVED}{i}")).with_arg(e.text.clone()),
+                        e.text,
+                        "Copy Text",
+                        Icon::symbol("text.bubble"),
+                    )
+                }
+            })
+            .collect();
+        rank_rows(cx, RESOLVED, items)
     }
 
     /// `add <text...>`, `ls [--all] [--limit n]`, `resolve <ts> [note...]`, `path`.
@@ -223,6 +262,36 @@ fn ls_line(e: &Entry) -> String {
     line
 }
 
+/// `items` for `cx.query`, newest first for equal scores: row `<prefix><n>` is the nth.
+fn rank_rows(cx: &mut Cx, prefix: &str, items: Vec<Item>) -> Vec<Item> {
+    let n = items.len();
+    cx.ranker.rank(cx.query, items, |i| {
+        let key = i.id.key();
+        let pos = key.strip_prefix(prefix).and_then(|k| k.parse::<usize>().ok()).unwrap_or(n);
+        -(pos as f64) * 1e-3
+    })
+}
+
+/// Whether `key` is a row of view `recent` or `resolved` (its text rides in the id's arg).
+fn is_row(key: &str) -> bool {
+    key.starts_with(ENTRY) || key.starts_with(RESOLVED)
+}
+
+/// When `e` was resolved; empty for an open one (`resolved` lists only resolved entries).
+fn resolved_ts(e: &Entry) -> &str {
+    e.resolved.as_ref().map_or("", |r| r.ts.as_str())
+}
+
+/// A row of `resolved`: "Resolved <when>", then the note when there is one.
+fn resolved_subtitle(e: &Entry) -> String {
+    let Some(r) = &e.resolved else { return String::new() };
+    let when = format!("Resolved {}", r.ts);
+    match &r.note {
+        Some(note) => format!("{when}  ·  {note}"),
+        None => when,
+    }
+}
+
 /// View `write` (the hotkey): the search field is the feedback.
 fn write_view() -> ListView {
     ListView {
@@ -261,6 +330,11 @@ impl Module for Feedback {
                 accessory: "Command".into(),
                 ..Item::new(ItemId::new("feedback", "list"), "Recent Feedback", "Open", Icon::symbol("list.bullet"))
             },
+            Item {
+                subtitle: "Feedback".into(),
+                accessory: "Command".into(),
+                ..Item::new(ItemId::new("feedback", "resolved"), "Resolved Feedback", "Open", Icon::symbol("checkmark.circle"))
+            },
         ]
     }
 
@@ -281,6 +355,12 @@ impl Module for Feedback {
                 empty: "No feedback yet".into(),
                 ..ListView::new("feedback", "recent")
             }),
+            "resolved" => Some(ListView {
+                placeholder: "Search resolved feedback…".into(),
+                footer: "Resolved Feedback  ·  ↵ copies".into(),
+                empty: "No resolved feedback yet".into(),
+                ..ListView::new("feedback", "resolved")
+            }),
             "write" => Some(write_view()),
             _ => None,
         }
@@ -294,6 +374,12 @@ impl Module for Feedback {
                 }
                 self.recent(cx)
             }
+            "resolved" => {
+                if let Err(e) = self.path() {
+                    view.empty = e;
+                }
+                self.resolved(cx)
+            }
             "write" if !cx.query.trim().is_empty() => vec![self.save_item(cx.query.trim())],
             _ => vec![],
         };
@@ -306,8 +392,9 @@ impl Module for Feedback {
                 Outcome::Form { module: "feedback", name: "new".into() }
             }
             ("list", _) => Outcome::Push(ListView::new("feedback", "recent")),
+            ("resolved", _) => Outcome::Push(ListView::new("feedback", "resolved")),
             ("save", Some(text)) => self.save_and_hide(text, cx),
-            (key, Some(text)) if key.starts_with(ENTRY) => {
+            (key, Some(text)) if is_row(key) => {
                 (self.env.copy)(text);
                 Outcome::Stay(Some("Copied feedback".into()))
             }
