@@ -12,6 +12,7 @@ use std::time::{Duration, Instant};
 
 use super::*;
 use crate::modules::ext::proto::{Parsed, Reply};
+use crate::modules::ext::worker::Raw;
 
 /// Runs of the `wake` event so far: the first runs until it is stopped, the next answers.
 static WAKES: AtomicU64 = AtomicU64::new(0);
@@ -48,11 +49,6 @@ fn fake(spec: &Spec, request: &Request, socket: &Path, stop: &dyn Fn() -> bool) 
 
 fn no_flick(words: &[String]) -> Result<Parsed, String> {
     Err(format!("{} words", words.len()))
-}
-
-/// A raw call answers with its text.
-fn echo(_: &Spec, text: &str, _: &Path) -> Result<String, String> {
-    Ok(text.into())
 }
 
 /// Wait (bounded) until `inbox` holds `n` answers, then take them.
@@ -92,7 +88,9 @@ fn start() -> (Sender<Call>, Arc<Shared>, Inbox, JoinHandle<()>) {
     let (queue, calls) = mpsc::channel::<Call>();
     let shared = Arc::new(Shared::default());
     let inbox = Inbox::default();
-    let job = Job { run: fake, socket, post: || {}, flick: no_flick, raw: echo };
+    // A raw call answers with its text.
+    let raw: Raw = |_, text, _| Ok(text.into());
+    let job = Job { run: fake, socket, post: || {}, flick: no_flick, raw };
     let (ext, out, kept) = (spec(), inbox.clone(), Arc::clone(&shared));
     let handle = thread::spawn(move || super::serve(&ext, job, &out, &kept, &calls));
     (queue, shared, inbox, handle)
