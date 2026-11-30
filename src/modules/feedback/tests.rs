@@ -277,8 +277,8 @@ fn mark_resolved_in_recent_feedback() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
-#[test]
-fn resolved_feedback_lists_resolved_entries_newest_resolution_first() {
+/// A checkout where `t1` and `t3` are resolved — `t3` before `t1`, and only `t1` with a note.
+fn resolved_checkout() -> (PathBuf, Feedback) {
     let dir = checkout();
     let path = dir.join("feedback.jsonl");
     for (ts, text) in [("t1", "one"), ("t2", "two"), ("t3", "three")] {
@@ -290,7 +290,13 @@ fn resolved_feedback_lists_resolved_entries_newest_resolution_first() {
     let r2 = Resolved { ts: "2026-10-11T09:00:00-07:00".into(), note: Some("flick-1234".into()) };
     entry::append(&path, &Resolution { resolves: "t3".into(), resolved: r1 }).unwrap();
     entry::append(&path, &Resolution { resolves: "t1".into(), resolved: r2 }).unwrap();
-    let mut f = feedback(Some(&dir), "");
+    let f = feedback(Some(&dir), "");
+    (dir, f)
+}
+
+#[test]
+fn resolved_feedback_lists_resolved_entries_newest_resolution_first() {
+    let (dir, mut f) = resolved_checkout();
     let out = test_cx("", |cx| f.activate(&ItemId::new("feedback", "resolved"), cx));
     assert!(matches!(out, Outcome::Push(ref v) if v.is("feedback", "resolved")));
     let mut view = test_cx("", |cx| f.open("resolved", cx)).unwrap();
@@ -303,6 +309,14 @@ fn resolved_feedback_lists_resolved_entries_newest_resolution_first() {
     assert_eq!(ids, ["feedback:resolved/0", "feedback:resolved/1"]);
     assert_eq!(view.items[0].subtitle, "Resolved 2026-10-11T09:00:00-07:00  ·  flick-1234");
     assert_eq!(view.items[1].subtitle, "Resolved 2026-10-10T09:00:00-07:00");
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn a_resolved_row_copies_its_text_and_search_filters_the_rows() {
+    let (dir, mut f) = resolved_checkout();
+    let mut view = test_cx("", |cx| f.open("resolved", cx)).unwrap();
+    test_cx("", |cx| f.refresh(&mut view, cx));
     // A resolved row copies its text, as a Recent Feedback row does, and has no actions.
     let out = test_cx("", |cx| f.activate(&view.items[1].id, cx));
     assert!(matches!(out, Outcome::Stay(Some(s)) if s == "Copied feedback"));
@@ -315,14 +329,17 @@ fn resolved_feedback_lists_resolved_entries_newest_resolution_first() {
     let mut recent = test_cx("", |cx| f.open("recent", cx)).unwrap();
     test_cx("", |cx| f.refresh(&mut recent, cx));
     assert_eq!(recent.items.iter().map(|i| i.title.as_str()).collect::<Vec<_>>(), ["two"]);
-    // An unresolved file lists no rows.
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn an_unresolved_file_lists_no_resolved_rows() {
     let empty = checkout();
     let mut f = feedback(Some(&empty), "");
     let mut view = test_cx("", |cx| f.open("resolved", cx)).unwrap();
     test_cx("", |cx| f.refresh(&mut view, cx));
     assert!(view.items.is_empty());
     std::fs::remove_dir_all(empty).unwrap();
-    std::fs::remove_dir_all(dir).unwrap();
 }
 
 #[test]
