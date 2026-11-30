@@ -46,7 +46,7 @@ impl Apps {
         match key {
             OPEN => {
                 cx.hide();
-                workspace::open_file(path);
+                self.launch(path);
                 Outcome::Hide
             }
             REVEAL => {
