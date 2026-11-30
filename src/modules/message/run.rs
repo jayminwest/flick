@@ -176,7 +176,10 @@ pub fn exec_bytes(command: &[String], input: Vec<u8>, budget: Duration) -> Exit 
             Ok(None) => {
                 let _ = child.kill();
                 let _ = child.wait();
-                return Exit::Failed(format!("No answer from the agent in {} s", budget.as_secs()));
+                // What it said before the budget ran out: ssh prints why it cannot connect
+                // (`Could not resolve hostname`, `Operation timed out`) before it gives up.
+                let stderr = rx.recv_timeout(Duration::from_secs(1)).unwrap_or_default();
+                return Exit::Failed(no_answer(program, budget, &stderr));
             }
             Err(e) => return Exit::Failed(format!("action_command: {e}")),
         }
@@ -184,6 +187,15 @@ pub fn exec_bytes(command: &[String], input: Vec<u8>, budget: Duration) -> Exit 
     // A grandchild (ssh's) may keep stderr open; never wait on it for long.
     let stderr = rx.recv_timeout(Duration::from_secs(1)).unwrap_or_default();
     classify(status.code(), &stderr)
+}
+
+/// The error line when a child outlived its budget: what ran, how long it had, and its own
+/// last stderr line when it printed one (ssh's, e.g. `ssh: Could not resolve hostname …`).
+fn no_answer(program: &str, budget: Duration, stderr: &str) -> String {
+    match last_line(stderr) {
+        Some(line) => format!("No answer from {program} in {} s: {line}", budget.as_secs()),
+        None => format!("No answer from {program} in {} s", budget.as_secs()),
+    }
 }
 
 /// The outcome of an exit `code` (`None`: killed by a signal) with `stderr`.
@@ -256,13 +268,28 @@ mod tests {
     fn exec_kills_at_the_budget_and_reports_spawn_failures() {
         let started = Instant::now();
         let slow = Job { budget: Duration::from_millis(200), ..sh("sleep 5", Duration::ZERO) };
-        assert_eq!(exec(&slow), Exit::Failed("No answer from the agent in 0 s".into()));
+        assert_eq!(exec(&slow), Exit::Failed("No answer from /bin/sh in 0 s".into()));
         assert!(started.elapsed() < Duration::from_secs(4));
         let missing = Job::new(&["/nonexistent/kota-ask".into()], "c1", "go", 1, String::new());
         let Exit::Failed(e) = exec(&missing) else { panic!("spawned") };
         assert!(e.starts_with("action_command: /nonexistent/kota-ask: "), "{e}");
         let empty = Job { argv: vec![], ..missing };
         assert_eq!(exec(&empty), Exit::Failed("action_command is empty".into()));
+    }
+
+    #[test]
+    fn a_child_that_outlives_its_budget_keeps_its_own_last_line() {
+        // ssh says why it could not connect before it gives up; the kill keeps that line, so
+        // a chat question that never reached KOTA shows ssh's reason (flick-32b4).
+        let script = "echo 'ssh: Could not resolve hostname x: nodename nor servname provided' >&2; sleep 5";
+        let noisy = Job { budget: Duration::from_millis(200), ..sh(script, Duration::ZERO) };
+        assert_eq!(
+            exec(&noisy),
+            Exit::Failed("No answer from /bin/sh in 0 s: ssh: Could not resolve hostname x: nodename nor servname provided".into())
+        );
+        // A silent child leaves the line as it was.
+        let quiet = Job { budget: Duration::from_millis(200), ..sh("sleep 5", Duration::ZERO) };
+        assert_eq!(exec(&quiet), Exit::Failed("No answer from /bin/sh in 0 s".into()));
     }
 
     #[test]
@@ -275,7 +302,7 @@ mod tests {
         // Far more than a pipe holds, to a child that never reads: the budget still holds.
         let started = Instant::now();
         let stuck = exec_bytes(&argv("sleep 5"), png, Duration::from_millis(200));
-        assert_eq!(stuck, Exit::Failed("No answer from the agent in 0 s".into()));
+        assert_eq!(stuck, Exit::Failed("No answer from /bin/sh in 0 s".into()));
         assert!(started.elapsed() < Duration::from_secs(4));
     }
 

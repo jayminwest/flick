@@ -214,10 +214,11 @@ What my-server (or any agent) runs and must send.
 /usr/bin/ssh -o BatchMode=yes -o ConnectTimeout=8 <kota_host> <kota_ask> --id <req> --thread <t>
 ```
 
-- The budget is 20 s.
+- The budget is 20 s. A command that outlives it is killed, and its own last stderr line is kept: `No answer from /usr/bin/ssh in 20 s: ssh: connect to host … Operation timed out`.
 - Exit 0 means delivered. Any other exit, a timeout, or a failed connection marks the question not sent. On exit 2 the notice says `Not sent: KOTA rejected: <last stderr line>`.
 - `<req>` is the question's message id and `<t>` the thread id. Both are 1 to 64 characters of `A-Z a-z 0-9 . _ -`.
 - ssh needs key login to `kota_host`, because BatchMode never prompts.
+- `kota_host` must be a name that resolves on every network you use Flick on. A bare host name resolves only where your DNS search domain knows it (at home, with MagicDNS); off the home network ssh answers `Could not resolve hostname`, and the notice says so. A tailnet name, e.g. `me@server.example.ts.net`, works anywhere Tailscale is up.
 
 **The `[context]` block.** When chips are attached, stdin is the question, a blank line, then:
 
@@ -282,6 +283,7 @@ On the laptop against live KOTA, with `chat_hotkey` set and Flick reloaded.
 - [ ] **Summon.** In TextEdit, press `chat_hotkey`. The window shows under the pointer with the caret in its input, and the menu bar still says TextEdit. Esc hides it, and typing goes straight back to TextEdit. The hotkey shows it again, and the hotkey once more hides it. ⌘W hides it too.
 - [ ] **Ask.** Type a question and press Return. Your bubble shows at once with "Thinking…" under it, and the subtitle says `KOTA is on it…`. KOTA's reply appears in the same thread without reopening the window, and no corner card or sound comes while the window shows the thread.
 - [ ] **Not sent.** Set `kota_host = "nobody@invalid"`, reload and ask. The bubble says `Not sent · ⌘R retries` and the reason shows under the transcript. Restore the host, reload, open the thread, and press ⌘R: the question goes out.
+- [ ] **Not sent off the home network.** With the laptop off the home network (Tailscale up), set `kota_host` to a bare host name such as `me@my-server` and ask: the notice reads `Not sent: Sending to the agent failed (exit 255): ssh: Could not resolve hostname …`. Set it to the tailnet name (`me@my-server.example.ts.net`), reload and press ⌘R: the question goes out, so the fix is the name, not the network.
 - [ ] **Streaming.** From my-server, run `flick --host <laptop> message post --thread <t> --id s1 --partial "Hel"`, then `... --partial "Hello wor"`, then `... "Hello world"` (no `--partial`). One bubble updates in place with a streaming indicator that clears on the last post.
 - [ ] **Inheritance.** `flick --host <laptop> message post --reply-to <req> "inherited"` (no `--thread`) lands in the question's thread.
 - [ ] **Threads.** ⌘N starts an empty `New chat`. ⌘[ and ⌘] walk older and newer threads. ⌘K on **Messages** > **Chat Threads** lists them, and Enter opens one. Quit and restart Flick: the threads are still there, and `flick message ls` still lists the unthreaded history.
