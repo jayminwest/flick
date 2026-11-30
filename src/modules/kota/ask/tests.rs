@@ -104,6 +104,16 @@ fn an_ssh_failure_names_the_target_and_keeps_ssh_s_own_line() {
 }
 
 #[test]
+fn a_self_call_s_outcome_says_why_it_failed() {
+    // ssh failures go through `ssh_reason` now, so only self-calls reach these arms.
+    let exit = |code, stderr: &str| Ok(Exit { code, stderr: stderr.into(), ..Exit::default() });
+    assert_eq!(outcome("flick", Err("spawn failed".into())), Err("flick: spawn failed".into()));
+    assert_eq!(outcome("flick", exit(Some(3), "flick: no\n")), Err("flick: no".into()));
+    assert_eq!(outcome("flick", exit(Some(3), "")), Err("flick exited 3".into()));
+    assert_eq!(outcome("flick", exit(None, "")), Err("flick was killed".into()));
+}
+
+#[test]
 fn without_flick_the_ask_still_goes_to_kota() {
     take_calls();
     let answer = send("k1", "flick-down", &settings("ok"), HOOKS);
