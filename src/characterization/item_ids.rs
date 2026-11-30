@@ -189,11 +189,12 @@ fn task_ids_are_fixed_keys() {
 #[test]
 fn feedback_ids_are_fixed_keys() {
     // `feedback:save` is the `fb <text>` row (the text rides in the arg); Recent Feedback rows
-    // are `feedback:entry/<n>` and do not record use.
+    // are `feedback:entry/<n>` and Resolved Feedback rows are `feedback:resolved/<n>`; neither
+    // view records use.
     let items = root_items(&[], &[]);
     let feedback: Vec<&str> =
         ids(&items).into_iter().filter(|id| id.starts_with("feedback:")).collect();
-    assert_eq!(feedback, ["feedback:new", "feedback:list"]);
+    assert_eq!(feedback, ["feedback:new", "feedback:list", "feedback:resolved"]);
 }
 
 #[test]
