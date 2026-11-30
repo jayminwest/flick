@@ -281,7 +281,8 @@ mod tests {
     fn a_child_that_outlives_its_budget_keeps_its_own_last_line() {
         // ssh says why it could not connect before it gives up; the kill keeps that line, so
         // a chat question that never reached KOTA shows ssh's reason (flick-32b4).
-        let script = "echo 'ssh: Could not resolve hostname x: nodename nor servname provided' >&2; sleep 5";
+        // `exec`: a killed shell would leave `sleep` holding stderr open past the read.
+        let script = "echo 'ssh: Could not resolve hostname x: nodename nor servname provided' >&2; exec sleep 5";
         let noisy = Job { budget: Duration::from_millis(200), ..sh(script, Duration::ZERO) };
         assert_eq!(
             exec(&noisy),
