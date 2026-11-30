@@ -27,8 +27,22 @@ pub fn open_url(url: &str) {
         return;
     }
     if let Some(url) = NSURL::URLWithString(&NSString::from_str(url)) {
-        NSWorkspace::sharedWorkspace().openURL(&url);
+        open_async(&url);
     }
+}
+
+/// Ask `NSWorkspace` to open `url` and return at once: the request goes to LaunchServices and
+/// its answer comes on a run loop turn of its own. Never `openURL:`, which returns only once
+/// the open has finished: for a bundle macOS quarantined, that is when the user has answered
+/// the "downloaded from the Internet" prompt, with the caller's main thread blocked all the
+/// while. A blocked main thread runs no run loop, so Flick takes no key and orders no window
+/// out, and its panel, at a level above system dialogs, stays over the prompt.
+fn open_async(url: &NSURL) {
+    NSWorkspace::sharedWorkspace().openURL_configuration_completionHandler(
+        url,
+        &NSWorkspaceOpenConfiguration::configuration(),
+        None,
+    );
 }
 
 /// The app bundle that `app` names: a `.app` path (`~/` allowed), an app name looked up in the
@@ -123,13 +137,13 @@ pub fn open_url_with(url: &str, app: &Path) {
     );
 }
 
-/// Open the file or app bundle at `path`.
+/// Open the file or app bundle at `path`, without waiting for it (see `open_async`). A
+/// downloaded app's Gatekeeper prompt therefore waits for the user, never the caller.
 pub fn open_file(path: &Path) {
     if super::app::is_driven() {
         return;
     }
-    NSWorkspace::sharedWorkspace()
-        .openURL(&NSURL::fileURLWithPath(&NSString::from_str(&path.display().to_string())));
+    open_async(&NSURL::fileURLWithPath(&NSString::from_str(&path.display().to_string())));
 }
 
 pub fn frontmost_pid() -> Option<i32> {
@@ -186,7 +200,7 @@ pub fn regular_apps(except: i32) -> Vec<RunningApp> {
 
 /// Activate app `pid` the way a Dock click does, which also switches to its Space.
 /// Needs no Accessibility permission. `Err` when no such app runs, `Ok(false)` when it has no
-/// bundle to open.
+/// bundle to open; `Ok(true)` means the open was requested, not that it finished.
 pub fn open_app(pid: i32) -> Result<bool, &'static str> {
     if super::app::is_driven() {
         return Err(DRIVEN);
@@ -198,7 +212,8 @@ pub fn open_app(pid: i32) -> Result<bool, &'static str> {
 
 pub(super) fn open_running(app: &NSRunningApplication) -> bool {
     let Some(url) = app.bundleURL() else { return false };
-    NSWorkspace::sharedWorkspace().openURL(&url)
+    open_async(&url);
+    true
 }
 
 /// The bundle identifier of the app bundle at `path` ("com.apple.Safari"); `None` when it is

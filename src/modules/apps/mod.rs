@@ -4,6 +4,7 @@ mod actions;
 mod leftovers;
 mod running;
 mod uninstall;
+mod wire;
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -82,12 +83,28 @@ pub struct Apps {
     /// on the first menu after an app launched or quit or the launcher opened, never per
     /// render; `None` until then.
     running: Option<HashSet<PathBuf>>,
+    /// How an app is opened and how a job is put on the main queue (`wire`).
+    sys: wire::Sys,
 }
 
 impl Apps {
     pub fn new(apps: Vec<App>) -> Apps {
+        Self::with_sys(apps, wire::REAL)
+    }
+
+    /// The module with `sys` in place of the real system calls (tests).
+    fn with_sys(apps: Vec<App>, sys: wire::Sys) -> Apps {
         let home = dirs::home_dir().unwrap_or_default();
-        Apps { apps, own: app::own_bundle(), home, pending: None, running: None }
+        Apps { apps, own: app::own_bundle(), home, pending: None, running: None, sys }
+    }
+
+    /// Open the app bundle at `path`. The launcher is already hidden by the caller, and the
+    /// launch starts on the next main-queue turn, so `NSWorkspace` (asynchronous) never runs
+    /// in this one: a downloaded app's Gatekeeper prompt waits for the user with no panel
+    /// above it and Flick's main thread free.
+    fn launch(&self, path: &Path) {
+        let (sys, path) = (self.sys, path.to_path_buf());
+        (sys.later)(Box::new(move || (sys.open)(&path)));
     }
 
     /// The indexed app named `name`, any case.
@@ -149,7 +166,7 @@ impl Module for Apps {
             Some(uninstall::ARG) => self.confirm_pending(),
             _ => {
                 cx.hide();
-                workspace::open_file(Path::new(id.key()));
+                self.launch(Path::new(id.key()));
                 Outcome::Hide
             }
         }
@@ -219,7 +236,7 @@ impl Module for Apps {
             [verb, name @ ..] if !name.is_empty() && NAME_VERBS.contains(&verb.as_str()) => {
                 let path = self.named(&name.join(" "))?.path.clone();
                 match verb.as_str() {
-                    "open" => workspace::open_file(&path),
+                    "open" => self.launch(&path),
                     "reveal" => workspace::reveal(&path),
                     quit => {
                         let force = quit == "force-quit";
@@ -235,8 +252,84 @@ impl Module for Apps {
 
 #[cfg(test)]
 mod tests {
+    use std::cell::RefCell;
+
     use super::*;
     use crate::core::test_cx;
+
+    thread_local! {
+        /// What the stub `Sys` was asked to do, in order.
+        static CALLS: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
+        /// Jobs the stub `later` queued, for `run_later`.
+        static LATER: RefCell<Vec<Box<dyn FnOnce() + Send>>> = const { RefCell::new(Vec::new()) };
+    }
+
+    fn call(step: String) {
+        CALLS.with(|c| c.borrow_mut().push(step));
+    }
+
+    fn calls() -> Vec<String> {
+        CALLS.with(|c| std::mem::take(&mut *c.borrow_mut()))
+    }
+
+    /// Run the jobs the stub `later` queued, as the main queue would after the current call.
+    fn run_later() {
+        for job in LATER.with(|l| std::mem::take(&mut *l.borrow_mut())) {
+            job();
+        }
+    }
+
+    /// The real calls, recorded: no test opens an app.
+    static STUB: wire::Sys = wire::Sys {
+        open: |path| call(format!("open {}", path.display())),
+        later: |job| LATER.with(|l| l.borrow_mut().push(job)),
+    };
+
+    /// A module with the stub system calls and the one app `Safari`.
+    fn stubbed() -> Apps {
+        let safari = App { name: "Safari".into(), path: "/A/Safari.app".into() };
+        Apps::with_sys(vec![safari], STUB)
+    }
+
+    #[test]
+    fn opening_an_app_hides_the_launcher_and_launches_on_the_next_turn() {
+        let mut apps = stubbed();
+        test_cx("", |cx| {
+            cx.hide = || call("hide".into());
+            let id = ItemId::new("app", "/A/Safari.app");
+            assert!(matches!(apps.activate(&id, cx), Outcome::Hide));
+            // Hidden first, and nothing launched in this turn: the launch waits for the next
+            // main-queue turn, so `NSWorkspace` never runs (and never blocks) in the turn
+            // that hides the panel.
+            assert_eq!(calls(), ["hide"]);
+            run_later();
+            assert_eq!(calls(), ["open /A/Safari.app"]);
+        });
+    }
+
+    #[test]
+    fn the_open_action_hides_the_launcher_and_launches_on_the_next_turn() {
+        let mut apps = stubbed();
+        test_cx("", |cx| {
+            cx.hide = || call("hide".into());
+            let id = ItemId::new("app", "/A/Safari.app");
+            assert!(matches!(apps.act(&id, "open", cx), Outcome::Hide));
+            assert_eq!(calls(), ["hide"]);
+            run_later();
+            assert_eq!(calls(), ["open /A/Safari.app"]);
+        });
+    }
+
+    #[test]
+    fn the_open_verb_launches_on_the_next_turn() {
+        let mut apps = stubbed();
+        test_cx("", |cx| {
+            assert!(apps.command(&["open".into(), "Safari".into()], cx).unwrap().is_empty());
+            assert!(calls().is_empty(), "the verb only asks for the launch");
+            run_later();
+            assert_eq!(calls(), ["open /A/Safari.app"]);
+        });
+    }
 
     #[test]
     fn commands_list_apps_and_reject_unknown_ones() {
