@@ -39,6 +39,7 @@ impl Model {
         rekey(&mut self.pids, old, new);
         rekey(&mut self.asked, old, new);
         rekey(&mut self.observed, old, new);
+        self.cache.rename(old, new);
         if let Some(ws) = self.ws.workspace_of(old) {
             self.ws.remove(old);
             self.ws.put(new, ws);

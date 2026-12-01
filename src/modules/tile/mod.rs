@@ -170,11 +170,12 @@ impl Tile {
     fn sync(&mut self, cx: &mut Cx, changes: &[Change]) {
         let windows = (self.hooks.snapshot)();
         let up = self.parking.catch_up(&windows, self.hooks.exists, self.hooks.stray);
-        let live = |id| windows.iter().any(|w| w.id == id);
-        let gone = self.suspend.forget(up.gone, live, Instant::now());
         let fresh: Vec<&WinInfo> = windows.iter().filter(|w| up.fresh.contains(&w.id)).collect();
+        // A tab swap is taken over at once, also while lock or sleep holds the windows that left.
+        let gone = self.model.take_over_tabs(&up.gone, &fresh, self.hooks.regular);
+        let live = |id| windows.iter().any(|w| w.id == id);
         let mut focus = None;
-        for id in self.model.take_over_tabs(&gone, &fresh, self.hooks.regular) {
+        for id in self.suspend.forget(gone, live, Instant::now()) {
             focus = self.model.remove(id).or(focus);
         }
         self.model.update(self.world(&windows));

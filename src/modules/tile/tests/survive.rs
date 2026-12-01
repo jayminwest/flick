@@ -100,3 +100,19 @@ fn a_float_parked_while_its_display_was_unplugged_comes_back_on_its_screen_now()
         assert_eq!(x_of(2), Some(100.0));
     });
 }
+
+#[test]
+fn a_tab_switch_during_the_unlock_grace_takes_over_at_once() {
+    with_tile(vec![win(1, 0.0), win(2, 0.0)], |t, cx| {
+        t.on_event(Event::Started, cx);
+        t.on_event(Event::Locked, cx);
+        t.on_event(Event::Unlocked, cx);
+        // 2's app shows another tab within the grace: 3 takes 2's place, no hole, no third tile.
+        WINDOWS.with(|w| w.borrow_mut()[1].id = 3);
+        calls();
+        changed(t, cx);
+        assert_eq!(t.model.tree(ws(1)).windows(), [1, 3]);
+        assert_eq!((ws_of(t, 2), ws_of(t, 3)), (None, Some(1)));
+        assert_eq!(calls(), ["drain"], "nothing moves");
+    });
+}

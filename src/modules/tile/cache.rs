@@ -79,6 +79,13 @@ impl Cache {
         Some((a.ws, kind))
     }
 
+    /// Window `old`'s id is now `new` (a native tab took it over): its place and close follow.
+    pub fn rename(&mut self, old: WinId, new: WinId) {
+        if let Some(a) = self.away.remove(&old) {
+            self.away.insert(new, a);
+        }
+    }
+
     /// Order tiles about to rejoin their trees: the last to leave goes back first, so each
     /// finds the tree it left; windows that never left go last.
     pub fn order<T>(&self, items: &mut [T], id: impl Fn(&T) -> WinId) {
@@ -156,6 +163,20 @@ mod tests {
         c.reopen(3);
         c.rejoin(&mut t, ws(3), 3);
         assert_eq!(t.windows(), [1, 3]);
+    }
+
+    #[test]
+    fn a_renamed_window_keeps_its_place() {
+        let mut c = Cache::default();
+        let mut t = tree(&[1, 2, 3]);
+        c.leave(&mut t, ws(1), 1);
+        c.rename(1, 9);
+        c.rename(7, 8);
+        c.rejoin(&mut t, ws(1), 9);
+        assert_eq!(t.windows(), [9, 2, 3]);
+        c.close(2, ws(1), Kind::Float);
+        c.rename(2, 5);
+        assert_eq!((c.reopen(2), c.reopen(5)), (None, Some((ws(1), Kind::Float))));
     }
 
     #[test]
