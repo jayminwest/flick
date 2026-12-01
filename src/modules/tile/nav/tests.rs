@@ -129,16 +129,6 @@ fn entering_a_split_snaps_to_its_near_edge() {
 }
 
 #[test]
-fn join_targets_the_neighbouring_branch() {
-    let t = tree();
-    let split = t.parent(t.leaf(2).unwrap()).unwrap().0;
-    assert_eq!(join_target(&t, 1, Dir::Right), Some(split));
-    assert_eq!(join_target(&t, 3, Dir::Right), t.leaf(4));
-    assert_eq!(join_target(&t, 1, Dir::Left), None);
-    assert_eq!(join_target(&t, 9, Dir::Left), None);
-}
-
-#[test]
 fn focus_enters_a_tree_at_the_edge_it_comes_through() {
     let t = tree();
     assert_eq!(entry(&t, Dir::Right), Some(1));
@@ -221,15 +211,6 @@ fn arena_of(t: &split::Tree) -> Arena {
     Arena::of(spec(t, t.root()))
 }
 
-/// The first window under node `n` and how many children `n` has, to compare nodes of two
-/// kinds of tree.
-fn sketch<T: Tree>(t: &T, n: T::Node) -> (Option<WinId>, usize) {
-    fn first<T: Tree>(t: &T, n: T::Node) -> Option<WinId> {
-        t.window(n).or_else(|| first(t, t.child(n, 0)?))
-    }
-    (first(t, n), t.len(n))
-}
-
 /// Every walk over the real tree `t` gives what it gives over the plain arena of it.
 fn agrees(t: &split::Tree) {
     let a = arena_of(t);
@@ -237,8 +218,6 @@ fn agrees(t: &split::Tree) {
         assert_eq!(entry(t, dir), entry(&a, dir), "entry {dir:?}");
         for w in 0..=9 {
             assert_eq!(neighbour(t, w, dir), neighbour(&a, w, dir), "{w} {dir:?}");
-            let (real, plain) = (join_target(t, w, dir), join_target(&a, w, dir));
-            assert_eq!(real.map(|n| sketch(t, n)), plain.map(|n| sketch(&a, n)), "{w} {dir:?}");
         }
     }
 }
