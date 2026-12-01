@@ -27,10 +27,12 @@ impl Model {
 
     /// Each managed window's kind by the rules now: a tile that turns float leaves its tree,
     /// a float that turns tile joins it (`update` puts it in). One the rules now call a popup
-    /// keeps its kind, so it stays on its workspace.
+    /// keeps its kind, so it stays on its workspace, and one whose kind the user set keeps it.
     fn recheck_kinds(&mut self, windows: &[WinInfo], regular: fn(i32) -> bool) {
         for w in windows {
-            let Some(&was) = self.kinds.get(&w.id) else { continue };
+            let Some(&was) = self.kinds.get(&w.id).filter(|_| !self.by_hand.contains(&w.id)) else {
+                continue;
+            };
             let kind = self.rules.kind(&facts(w, !regular(w.app.pid)));
             if kind == was || kind == Kind::Popup {
                 continue;

@@ -50,7 +50,7 @@ impl Dir {
     }
 
     /// Towards later children: right or down.
-    fn positive(self) -> bool {
+    pub fn positive(self) -> bool {
         matches!(self, Dir::Right | Dir::Down)
     }
 
@@ -128,7 +128,10 @@ pub fn neighbour<T: Tree>(t: &T, from: WinId, dir: Dir) -> Option<WinId> {
 
 /// The node window `from` joins with going `dir`: the neighbouring branch, which may be a
 /// container. `None` at the tree's edge.
-#[cfg_attr(not(test), expect(dead_code, reason = "tile's join command (flick-c2ea) calls it"))]
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "tests pin it to tree::Tree::join, which finds the same node itself")
+)]
 pub fn join_target<T: Tree>(t: &T, from: WinId, dir: Dir) -> Option<T::Node> {
     sibling(t, t.leaf(from)?, dir)
 }

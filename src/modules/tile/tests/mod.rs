@@ -10,6 +10,7 @@ use crate::core::test_cx;
 use crate::platform::winman::{AppInfo, Button, Focus};
 
 mod ls;
+mod prefix;
 mod quit;
 mod survive;
 
@@ -84,6 +85,7 @@ const FAKE: Hooks = Hooks {
     front: || FRONT.get(),
     mouse_down: || MOUSE.get(),
     focus: |id| call(format!("focus {id}")),
+    close: |id| call(format!("close {id}")),
     regular: |pid| pid != ACCESSORY,
 };
 
@@ -216,7 +218,7 @@ fn ws_takes_next_prev_and_the_focused_workspace() {
 fn focus_and_move_display_verbs_and_hotkeys() {
     with_tile(vec![win(1, 0.0), win(2, 300.0)], |t, cx| {
         SCREENS.with(|s| s.borrow_mut().push(screen(2, DELL)));
-        assert_eq!(t.hotkeys().len(), 19);
+        assert_eq!(t.hotkeys().len(), 20);
         t.on_event(Event::Started, cx);
         // Nothing has focus yet: moving finds no window, focus enters the tree.
         assert_eq!(run(t, cx, &["move-display", "right"]).unwrap(), "no window or no display that way");
@@ -438,7 +440,7 @@ fn the_table_sets_pins_and_keys() {
     assert!(t.configure(&table("")).is_ok());
     t.configure(&table("[tile.keys]\nws-back = \"\"\nfocus-left = \"ctrl+KeyH\"")).unwrap();
     let hotkeys = t.hotkeys();
-    assert_eq!(hotkeys.len(), 18);
+    assert_eq!(hotkeys.len(), 19);
     assert_eq!(hotkeys[0].spec, "ctrl+KeyH");
     assert_eq!(t.configure(&table("[tile.pins]\nx = 9")).unwrap_err(), "[tile.pins] x: expected a workspace 1-8");
     assert_eq!(t.id(), ID);
