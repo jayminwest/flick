@@ -15,15 +15,20 @@ fn ws(n: usize) -> Ws {
     Ws::new(n).unwrap()
 }
 
-/// 1-2 on the laptop, 3-4 on the DELL; Slack on 5.
-fn model() -> Model {
+/// 1-2 on the laptop, 3-4 on the DELL.
+fn screen_pins() -> [Vec<Match>; COUNT] {
     let mut pins: [Vec<Match>; COUNT] = Default::default();
     pins[0] = vec![Match::BuiltIn];
     pins[1] = vec![Match::BuiltIn];
     pins[2] = vec![Match::parse("DELL")];
     pins[3] = vec![Match::parse("DELL")];
+    pins
+}
+
+/// `screen_pins`; Slack on 5.
+fn model() -> Model {
     let rules = Rules::new(vec![("com.tinyspeck.slackmacgap".into(), ws(5))], vec![]);
-    Model::new(pins, rules)
+    Model::new(screen_pins(), rules)
 }
 
 fn win(id: WinId, pid: i32) -> WinInfo {
@@ -154,7 +159,7 @@ fn focus_follows_changes_macos_reports() {
     m.update(world(&windows, Some(99)));
     assert_eq!(m.focused(), Some(3));
     // A window on another visible workspace focuses that workspace; one on a hidden
-    // workspace changes nothing.
+    // workspace shows that workspace (cmd-Tab to it).
     m.switch(Go::To(ws(3)));
     windows.push(focused(win(4, 40)));
     m.update(world(&windows, Some(40)));
@@ -162,9 +167,33 @@ fn focus_follows_changes_macos_reports() {
     m.update(world(&windows, Some(10)));
     assert_eq!((m.focused(), m.workspaces().focused()), (Some(1), ws(1)));
     m.switch(Go::To(ws(2)));
+    assert_eq!(m.workspaces().screen_of(ws(1)), None);
     m.update(world(&windows, Some(30)));
-    assert_eq!((m.focused(), m.workspaces().focused()), (None, ws(2)));
+    assert_eq!((m.focused(), m.workspaces().focused()), (Some(3), ws(1)));
+    assert_eq!(m.workspaces().shown_on(0), Some(ws(1)));
     m.focus_window(99);
+}
+
+#[test]
+fn macos_picking_a_hidden_window_after_a_close_does_not_switch() {
+    let mut m = model();
+    let mut windows = vec![win(1, 10), win(2, 10)];
+    m.update(world(&windows, None));
+    m.switch(Go::To(ws(2)));
+    windows.push(focused(win(3, 10)));
+    m.update(world(&windows, Some(10)));
+    assert_eq!((m.focused(), m.workspaces().focused()), (Some(3), ws(2)));
+    // 3 closes and its app focuses its window 1, on the hidden workspace 1: tile stays.
+    windows.pop();
+    windows[0] = focused(win(1, 10));
+    assert_eq!(m.remove(3), None);
+    m.update(world(&windows, Some(10)));
+    assert_eq!((m.focused(), m.workspaces().focused()), (None, ws(2)));
+    // A later change does switch (cmd-Tab or a click in the app's Window menu).
+    windows[0] = win(1, 10);
+    windows[1] = focused(win(2, 10));
+    m.update(world(&windows, Some(10)));
+    assert_eq!((m.focused(), m.workspaces().focused()), (Some(2), ws(1)));
 }
 
 #[test]

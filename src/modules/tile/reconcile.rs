@@ -14,8 +14,10 @@
 //! - Focus comes from macOS (`AeroSpace` `focusCache.swift`): only a change of the window
 //!   macOS reports focused moves tile's focus, so a sync that reads winman's cache before a
 //!   focus request landed does not undo it. Focusing a window on another screen focuses that
-//!   screen's workspace. A focused window that closes hands focus to the window focused
-//!   before it on the focused workspace (`MacWindow.swift`).
+//!   screen's workspace; focusing one on a hidden workspace (cmd-Tab, a Dock click) shows that
+//!   workspace (`follow`). A focused window that closes hands focus to the window focused
+//!   before it on the focused workspace (`MacWindow.swift`), and macOS's own pick, made in
+//!   the same sync, does not switch workspaces.
 //! - `moves`: every visible workspace's tree is laid out in its screen's area; the windows
 //!   of visible workspaces come back from their corner and the rest are parked.
 
@@ -75,6 +77,9 @@ pub struct Model {
     focus: Option<WinId>,
     /// The focused window macOS reported last.
     native: Option<WinId>,
+    /// The focused window closed in this sync: a focus change macOS reports now is its own
+    /// pick of the next window, which must not switch workspaces.
+    closed_focus: bool,
     /// The frame tile last set on each window, and the one each had at the last `moves`.
     asked: BTreeMap<WinId, Frame>,
     observed: BTreeMap<WinId, Frame>,
@@ -93,6 +98,7 @@ impl Model {
             recheck: false,
             focus: None,
             native: None,
+            closed_focus: false,
             asked: BTreeMap::new(),
             observed: BTreeMap::new(),
             pending: vec![],
@@ -142,6 +148,7 @@ impl Model {
         if self.focus != Some(w) {
             return None;
         }
+        self.closed_focus = true;
         self.focus = self.recent(self.ws.focused());
         if let Some(next) = self.focus {
             self.focus_window(next);
@@ -166,14 +173,28 @@ impl Model {
                 None => self.add(w, !(world.regular)(w.app.pid)),
             }
         }
-        let native = world.front.and_then(|pid| {
-            world.windows.iter().find(|w| w.app.pid == pid && w.focus.focused).map(|w| w.id)
-        });
-        if native != self.native {
-            self.native = native;
-            if let Some(w) = native {
+        self.follow(world.windows, world.front);
+        self.closed_focus = false;
+    }
+
+    /// Follow the window macOS reports focused in the front app, when that changed. One on a
+    /// hidden workspace shows that workspace first (cmd-Tab, a Dock click, the switcher), unless
+    /// it is macOS's pick after the focused window closed: tile focuses its own pick then.
+    pub fn follow(&mut self, windows: &[WinInfo], front: Option<i32>) {
+        let native = front.and_then(|pid| windows.iter().find(|w| w.app.pid == pid && w.focus.focused).map(|w| w.id));
+        if native == self.native {
+            return;
+        }
+        self.native = native;
+        let Some(w) = native else { return };
+        let hidden = self.ws.workspace_of(w).filter(|ws| self.ws.screen_of(*ws).is_none());
+        match hidden {
+            Some(_) if self.closed_focus => {}
+            Some(ws) => {
+                self.ws.switch(ws);
                 self.focus_window(w);
             }
+            None => self.focus_window(w),
         }
     }
 
@@ -220,8 +241,8 @@ impl Model {
         }
     }
 
-    /// Window `w` has focus. On a workspace that is not visible it changes nothing
-    /// (flick-0ae1 switches there).
+    /// Window `w` has focus. On a workspace that is not visible it changes nothing (`follow`
+    /// switches there first).
     pub fn focus_window(&mut self, w: WinId) {
         let Some(ws) = self.ws.workspace_of(w) else { return };
         let Some(screen) = self.ws.screen_of(ws) else { return };

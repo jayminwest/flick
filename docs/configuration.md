@@ -127,6 +127,8 @@ ws-back = "cmd+ctrl+alt+shift+Tab"
 
 Default hotkeys, on Hyper: H/J/K/L focus the window that way (across to the next screen at the edge), 1-8 a workspace, N/P the next or previous one, Tab the last one, arrows move the focused window to the display that way. From a shell: `flick tile focus <left|down|up|right>`, `flick tile ws <1-8|next|prev|back>`, `flick tile move-display <dir>`, `flick tile ls [--json]` (each workspace's tree) and `flick tile restore` (every window back on the focused workspace). Peers may only use `ls`.
 
+Focus follows macOS: cmd-Tab, a Dock click or a click on a window of a hidden workspace shows that workspace.
+
 ## Launcher appearance
 
 `[launcher]` sets how the launcher panel looks. It is not a module, so it has no `enabled` key.
