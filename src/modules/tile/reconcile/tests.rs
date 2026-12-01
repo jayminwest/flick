@@ -306,3 +306,78 @@ fn new_pins_take_effect_on_reload() {
     m.switch(Go::To(ws(5)));
     assert_eq!(m.workspaces().shown_on(1), Some(ws(5)));
 }
+
+#[test]
+fn a_popup_joins_once_it_passes_the_rules() {
+    let mut m = model();
+    let mut windows = vec![WinInfo { title_buttons: false, level: Some(3), ..win(1, 10) }];
+    m.update(world(&windows, None));
+    assert_eq!(m.kind(1), None);
+    // It gets its buttons: now a window, it tiles.
+    windows[0] = win(1, 10);
+    m.update(world(&windows, None));
+    assert_eq!((m.kind(1), tiles(&m, 1)), (Some(Kind::Tile), vec![1]));
+}
+
+#[test]
+fn a_native_tab_takes_the_place_of_the_window_it_replaces() {
+    let mut m = model();
+    let mut windows = vec![win(1, 10), focused(win(2, 20)), win(3, 30)];
+    m.update(world(&windows, Some(20)));
+    for (id, r) in m.moves(&windows, &BTreeSet::new()).place {
+        windows.iter_mut().filter(|w| w.id == id).for_each(|w| w.frame = r);
+    }
+    m.moves(&windows, &BTreeSet::new());
+    // App 20 switches tabs: 2 leaves the snapshot, 4 arrives where 2 was.
+    windows[1] = WinInfo { id: 4, ..windows[1].clone() };
+    assert!(m.take_over_tabs(&[2], &[&windows[1]], |_| true).is_empty());
+    assert_eq!((tiles(&m, 1), m.focused()), (vec![1, 4, 3], Some(4)));
+    assert_eq!((m.kind(2), m.kind(4), m.workspaces().workspace_of(4)), (None, Some(Kind::Tile), Some(ws(1))));
+    m.update(world(&windows, Some(20)));
+    assert_eq!(m.focused(), Some(4));
+    assert_eq!(m.moves(&windows, &BTreeSet::new()), Moves::default(), "already in place");
+    // A float moved to another display and waiting to be placed keeps its move.
+    let dialog = WinInfo { subrole: Some("AXDialog".into()), ..win(5, 50) };
+    m.update(world(std::slice::from_ref(&dialog), None));
+    m.focus_window(5);
+    m.move_display(Dir::Right, std::slice::from_ref(&dialog));
+    let tab = WinInfo { id: 6, ..dialog };
+    m.take_over_tabs(&[5], &[&tab], |_| true);
+    assert_eq!(ids(&m.moves(&[tab], &BTreeSet::new()).place), [6]);
+}
+
+#[test]
+fn only_one_window_out_and_one_in_of_the_same_app_is_a_tab_switch() {
+    let mut m = model();
+    let windows = [win(1, 10), win(2, 10), win(3, 30), win(4, 30), win(5, 50)];
+    m.update(world(&windows, None));
+    let popup = WinInfo { title_buttons: false, level: Some(3), ..win(6, 30) };
+    let (a, b, c) = (win(7, 10), win(8, 50), win(9, 50));
+    // App 10 loses two windows, app 30 brings only a popup, app 50 brings two, 99 is unknown.
+    let gone = [1, 2, 3, 5, 99];
+    assert_eq!(m.take_over_tabs(&gone, &[&a, &popup, &b, &c], |_| true), gone);
+    // A window tile already manages (back in the snapshot) takes over nothing.
+    assert_eq!(m.take_over_tabs(&[3], &[&windows[3]], |_| true), [3]);
+    assert_eq!(tiles(&m, 1), [1, 2, 3, 4, 5]);
+}
+
+#[test]
+fn a_reload_rechecks_every_windows_kind() {
+    let mut m = model();
+    let dialog = WinInfo { subrole: Some("AXDialog".into()), ..win(3, 30) };
+    let windows = [win(1, 10), win(2, 20), dialog];
+    m.update(world(&windows, None));
+    assert_eq!(tiles(&m, 1), [1, 2]);
+    let float = |bundles: &[&str]| Rules::new(vec![], bundles.iter().map(|b| (*b).to_string()).collect());
+    // App 20 floats now: its window leaves the tree. The dialog stays a float.
+    m.configure(Default::default(), float(&["com.example.p20"]));
+    m.update(world(&windows, None));
+    assert_eq!((tiles(&m, 1), m.kind(2), m.kind(3)), (vec![1], Some(Kind::Float), Some(Kind::Float)));
+    // Only at a reload: a window that turns into a popup later keeps its kind.
+    let popup = [WinInfo { title_buttons: false, level: Some(3), ..win(1, 10) }];
+    m.update(world(&popup, None));
+    m.configure(Default::default(), float(&[]));
+    m.update(world(&[popup[0].clone(), win(2, 20)], None));
+    assert_eq!((m.kind(1), m.kind(2)), (Some(Kind::Tile), Some(Kind::Tile)));
+    assert_eq!(tiles(&m, 1), [1, 2]);
+}

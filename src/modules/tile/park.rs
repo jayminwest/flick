@@ -33,6 +33,8 @@ pub struct CatchUp {
     pub moves: Vec<(WinId, Rect)>,
     /// Rows to delete.
     pub forget: Vec<WinId>,
+    /// Windows new in this snapshot (or back after leaving it).
+    pub fresh: Vec<WinId>,
 }
 
 impl Parking {
@@ -84,6 +86,7 @@ impl Parking {
             }
         }
         for w in windows.iter().filter(|w| self.seen.insert(w.id)) {
+            up.fresh.push(w.id);
             if let Some(row) = self.leftover.remove(&w.id) {
                 up.moves.push((w.id, row.frame));
                 up.forget.push(w.id);
@@ -140,7 +143,8 @@ mod tests {
         assert_eq!(up.moves, [(1, row(1, 11.0).frame), (4, Rect { x: 1.0, ..win(4, 0.0).frame })]);
         // Seen windows are not put back again; 2 returns.
         let up = p.catch_up(&[win(1, CORNER), win(2, CORNER), win(4, CORNER)], |_| true, stray);
-        assert_eq!(up, CatchUp { gone: vec![5], moves: vec![(2, row(2, 22.0).frame)], forget: vec![2] });
+        let moves = vec![(2, row(2, 22.0).frame)];
+        assert_eq!(up, CatchUp { gone: vec![5], moves, forget: vec![2], fresh: vec![2] });
     }
 
     #[test]
@@ -154,7 +158,7 @@ mod tests {
         assert_eq!((up.gone, up.forget), (vec![2], vec![2]));
         // 1 comes back parked at a corner: not a stray, it keeps its row.
         let up = p.catch_up(&[win(1, CORNER)], |_| true, stray);
-        assert_eq!(up, CatchUp::default());
+        assert_eq!(up, CatchUp { fresh: vec![1], ..CatchUp::default() });
         assert_eq!(p.unpark(1), Some(row(1, 0.0)));
         assert_eq!(p.unpark(1), None);
     }

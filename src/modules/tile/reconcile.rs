@@ -3,6 +3,10 @@
 //!
 //! - A new window goes through the rules: a popup is left alone, any other joins its app's
 //!   pinned workspace, else the focused one, as a float or a tile in that workspace's tree.
+//!   A popup goes through them again at each sync and joins once it passes (a window that
+//!   gets its title or buttons late; `AeroSpace` `normalizeLayoutReason.swift`). A reload
+//!   re-checks every window's kind (`configure`): a tile can turn float and back.
+//! - A native tab that takes over a window's id keeps the window's place (`tabs`).
 //!   A new window is not taken while the left mouse button is down (a tab being dragged out
 //!   of its window, `AeroSpace` `MacApp.swift`); the next sync takes it.
 //! - A tile leaves its tree while it is minimized, full screen or its app hidden, and goes
@@ -64,8 +68,10 @@ pub struct Model {
     rules: Rules,
     /// Every window tile manages, as a tile or a float.
     kinds: BTreeMap<WinId, Kind>,
-    /// Popups: never managed, never asked about again.
-    popups: BTreeSet<WinId>,
+    /// The app of each managed window.
+    pids: BTreeMap<WinId, i32>,
+    /// The rules changed (a reload): the next `update` re-checks every window's kind.
+    recheck: bool,
     focus: Option<WinId>,
     /// The focused window macOS reported last.
     native: Option<WinId>,
@@ -83,7 +89,8 @@ impl Model {
             trees: vec![Tree::default(); COUNT],
             rules,
             kinds: BTreeMap::new(),
-            popups: BTreeSet::new(),
+            pids: BTreeMap::new(),
+            recheck: false,
             focus: None,
             native: None,
             asked: BTreeMap::new(),
@@ -92,10 +99,12 @@ impl Model {
         }
     }
 
-    /// New pins and rules (a reload). Windows keep their workspaces and kinds.
+    /// New pins and rules (a reload). Windows keep their workspaces; the next `update`
+    /// re-checks their kinds.
     pub fn configure(&mut self, pins: [Vec<Match>; COUNT], rules: Rules) {
         self.ws.set_pins(pins);
         self.rules = rules;
+        self.recheck = true;
     }
 
     pub fn workspaces(&self) -> &Workspaces {
@@ -122,7 +131,7 @@ impl Model {
     /// Forget window `w` (it closed). When it had focus, focus goes to the window focused
     /// before it on the focused workspace, returned for the caller to focus.
     pub fn remove(&mut self, w: WinId) -> Option<WinId> {
-        self.popups.remove(&w);
+        self.pids.remove(&w);
         self.asked.remove(&w);
         self.observed.remove(&w);
         self.kinds.remove(&w);
@@ -140,17 +149,20 @@ impl Model {
         self.focus
     }
 
-    /// Take in what macOS says: screens, new windows, tiles leaving or rejoining their tree,
-    /// and focus.
+    /// Take in what macOS says: screens, new windows and popups that pass the rules now,
+    /// kinds after a reload, tiles leaving or rejoining their tree, and focus.
     pub fn update(&mut self, world: World) {
         if world.screens != self.ws.screens() {
             self.ws.set_screens(world.screens);
+        }
+        if std::mem::take(&mut self.recheck) {
+            self.recheck_kinds(world.windows, world.regular);
         }
         for w in world.windows {
             match self.kinds.get(&w.id) {
                 Some(Kind::Tile) => self.retile(w),
                 Some(_) => {}
-                None if world.mouse_down || self.popups.contains(&w.id) => {}
+                None if world.mouse_down => {}
                 None => self.add(w, !(world.regular)(w.app.pid)),
             }
         }
@@ -168,15 +180,32 @@ impl Model {
     fn add(&mut self, w: &WinInfo, accessory: bool) {
         let kind = self.rules.kind(&facts(w, accessory));
         if kind == Kind::Popup {
-            self.popups.insert(w.id);
             return;
         }
         let bundle = w.app.bundle_id.as_deref().unwrap_or_default();
         let ws = self.rules.pin(bundle).unwrap_or(self.ws.focused());
         self.ws.put(w.id, ws);
         self.kinds.insert(w.id, kind);
+        self.pids.insert(w.id, w.app.pid);
         if kind == Kind::Tile {
             self.retile(w);
+        }
+    }
+
+    /// Each managed window's kind by the rules now: a tile that turns float leaves its tree,
+    /// a float that turns tile joins it (`update` puts it in). One the rules now call a popup
+    /// keeps its kind, so it stays on its workspace.
+    fn recheck_kinds(&mut self, windows: &[WinInfo], regular: fn(i32) -> bool) {
+        for w in windows {
+            let Some(&was) = self.kinds.get(&w.id) else { continue };
+            let kind = self.rules.kind(&facts(w, !regular(w.app.pid)));
+            if kind == was || kind == Kind::Popup {
+                continue;
+            }
+            self.kinds.insert(w.id, kind);
+            self.trees.iter_mut().for_each(|t| {
+                t.remove(w.id);
+            });
         }
     }
 
@@ -384,5 +413,6 @@ fn rect(f: Frame) -> Rect {
     Rect { x: f.x.into(), y: f.y.into(), w: f.w.into(), h: f.h.into() }
 }
 
+mod tabs;
 #[cfg(test)]
 mod tests;

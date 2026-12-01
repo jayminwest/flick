@@ -162,8 +162,10 @@ impl Tile {
     /// take in new ones and focus, then make the screen match.
     fn sync(&mut self, cx: &mut Cx) {
         let windows = (self.hooks.snapshot)();
-        let up = self.parking.catch_up(&windows, self.hooks.exists, self.hooks.stray);        let mut focus = None;
-        for &id in &up.gone {
+        let up = self.parking.catch_up(&windows, self.hooks.exists, self.hooks.stray);
+        let fresh: Vec<&WinInfo> = windows.iter().filter(|w| up.fresh.contains(&w.id)).collect();
+        let mut focus = None;
+        for id in self.model.take_over_tabs(&up.gone, &fresh, self.hooks.regular) {
             focus = self.model.remove(id).or(focus);
         }
         self.model.update(self.world(&windows));
@@ -333,7 +335,8 @@ impl Module for Tile {
                 (self.hooks.drain)();
                 self.sync(cx);
             }
-            Event::DisplaysChanged if self.running => self.sync(cx),
+            // After a reload `configure` ran: windows whose kind the new rules change move now.
+            Event::DisplaysChanged | Event::Reloaded if self.running => self.sync(cx),
             _ => {}
         }
         false

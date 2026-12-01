@@ -135,6 +135,7 @@
     "src/modules/tile/nav.rs": 100.0,
     "src/modules/tile/park.rs": 100.0,
     "src/modules/tile/reconcile.rs": 100.0,
+    "src/modules/tile/reconcile/tabs.rs": 100.0,
     "src/modules/tile/rules.rs": 100.0,
     "src/modules/tile/settings.rs": 100.0,
     "src/modules/tile/store.rs": 100.0,
