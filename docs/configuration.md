@@ -93,7 +93,7 @@ Hotkeys use `cmd`, `alt`, `ctrl`, and `shift` with key names such as `Space`, `K
 > [!WARNING]
 > A global hotkey overrides that shortcut in every app. For example, `cmd+KeyL` would replace the browser address bar. A Hyper key (`cmd+ctrl+alt+shift`) avoids conflicts.
 
-Each module's settings are in its own page: [script commands](scripts.md), [keys](keys.md), [activity](activity.md), [tasks](tasks.md), [herdr](herdr.md), [KOTA](kota.md), [system and fleet](sys.md), [dictation](dictation.md), [capture](capture.md), [feedback](feedback.md), [messages](message.md), [remote](remote.md), and [rebuild](install.md#rebuild-settings).
+Each module's settings are in its own page: [script commands](scripts.md), [keys](keys.md), [activity](activity.md), [tasks](tasks.md), [herdr](herdr.md), [KOTA](kota.md), [system and fleet](sys.md), [dictation](dictation.md), [capture](capture.md), [feedback](feedback.md), [messages](message.md), [remote](remote.md), [tile](tile.md), and [rebuild](install.md#rebuild-settings).
 
 ## Files managed by Nix
 
@@ -108,49 +108,16 @@ home-manager can link config.toml and the overlay into the read-only Nix store. 
 
 ```toml
 [tile]
-float = ["com.apple.calculator"]     # also float these apps (a reload applies to open windows)
+float = ["com.apple.calculator"]     # also float these apps
 
 [[tile.workspaces]]                  # workspace 1
 screens = ["built-in"]
-[[tile.workspaces]]                  # 2
-screens = ["built-in"]
-[[tile.workspaces]]                  # 3: the DELL, else the other of two screens
-screens = ["DELL", "secondary"]
 
-[tile.pins]                          # these apps' windows open there (a reload moves open ones)
-"com.tinyspeck.slackmacgap" = 5
+[tile.pins]                          # these apps' windows open there
 "com.spotify.client" = 6
-
-[tile.keys]                          # override or unbind ("") a default hotkey
-ws-back = "cmd+ctrl+alt+shift+Tab"
 ```
 
-Default hotkeys, on Hyper: H/J/K/L focus the window that way (across to the next screen at the edge), 1-8 a workspace, N/P the next or previous one, Tab the last one, arrows move the focused window to the display that way.
-
-Hyper+; is the prefix: press one more key (Caps Lock may stay held), or Esc to cancel. It acts on the focused window:
-
-| Key | Does |
-| --- | --- |
-| H/J/K/L (also with Ctrl) | swap the window with the one that way; at the edge, with the one on the screen that way (or move it there when that workspace is empty) |
-| Shift+H/J/K/L | join it with the window that way in a new split (release Caps Lock first) |
-| 1-8 | send the window to that workspace; focus stays here |
-| S / T | stack (one window over the others) / tiles; again flips the orientation |
-| Z | zoom: the window takes the whole workspace; again gives its tile back |
-| F | float, or tile again |
-| X | close the window |
-| = | balance sizes |
-| Backspace | reset the workspace's layout (flatten it) |
-| R | resize mode: H/L narrower or wider, J/K taller or shorter, 50 px a press; Esc or Enter ends it |
-
-The prefix keys are fixed; `[tile.keys] prefix` moves or unbinds Hyper+; itself.
-
-Hyper+/ (`show-keys`) shows **Tile Keys**, a cheatsheet of every key above as bound now, `[tile.keys]` overrides included. Hyper+W (`show-windows`) shows **Tile Windows**: every window tile manages, grouped by workspace (a row per workspace, then app — title); type to filter, Enter on a window switches to its workspace and focuses it, Enter on a workspace row switches there. Both are also root items.
-
-From a shell: `flick tile focus <left|down|up|right>`, `flick tile ws <1-8|next|prev|back>`, `flick tile move-display <dir>`, `flick tile swap|join <dir>`, `flick tile send <1-8>`, `flick tile stack|tiles|zoom|float|close|balance|reset`, `flick tile resize <narrower|wider|taller|shorter>`, `flick tile ls [--json]` (each workspace's tree) and `flick tile restore` (every window back on the focused workspace). Peers may only use `ls`.
-
-With the mouse: drop a tile on another tile to swap them, or on a tile on another screen to put it there, before or after that tile by the half you drop it on. Drag a tile's edge to resize it; its neighbours give or take the room and keep it. Release the button and the window snaps into its tile. A float dropped on another screen joins the workspace shown there.
-
-Focus follows macOS: cmd-Tab, a Dock click or a click on a window of a hidden workspace shows that workspace.
+[Tile](tile.md) has the setup, every key (Hyper+H/J/K/L, 1-8, N, P, Tab, arrows and the Hyper+; prefix), the mouse, the `flick tile` verbs, what floats, crash recovery and a manual checklist.
 
 ## Launcher appearance
 
