@@ -9,7 +9,7 @@ this file in the same commit.
 
 | Layer | Path | Role |
 |---|---|---|
-| platform | `src/platform/` | All `unsafe`, objc2, `AppKit`, CF, AX, `CoreGraphics` and Carbon code. Exposes safe functions: `workspace`, `files` (Trash; the only removal path), `pasteboard` (text, and PNG with TIFF through `set_png`; `snapshot`/`restore` of every item and type, and `set_transient_text`, marked `org.nspasteboard.TransientType` + `ConcealedType` so clip history skips it, returning the change count to compare before a restore; `set_text_concealed`, the same markers for copies out of a private surface), `mic` (`AVCaptureDevice` audio authorization: `status`, `request`; class looked up at run time, no AVFoundation crate), `ax`, `spaces`, `screens` (`visible_areas`, and `all() -> Vec<Screen { id, builtin, frame, visible, name }>`, the `CGDirectDisplayID` and `CGDisplayIsBuiltin`, for screen pins), `hotkeys`, `keytap` (the shared keyboard event tap), `hid` (Caps Lock to Right Control via `hidutil`), `timer`, `panel` (the launcher: rows with a symbol tint `panel::Tone` (system green, orange, red; secondary label for `Neutral`); the read-only text block under them, a non-editable, non-selectable text view in a scroll view sized to whole lines, scrolled by the mouse and by `scroll_text(TextScroll::{Lines, HalfPages, Top, Bottom})`, with new text at its top, or at its end and following it for `Frame::text_tail` (pure `panel::scroll`, 100% floor); and `set_opacity`, the alpha of the blur backdrop that sits under the content, so text stays opaque), `edit` (the shared ⌘X/⌘C/⌘V/⌘A/⌘Z/⇧⌘Z routing that `panel`, `hud` and `surface` windows call first in `performKeyEquivalent:`, since Flick has no Edit menu), `events`, `app`, `axwatch` (one AX observer for window and title changes), `winman` (window management for `tile`, flick-2463: windows by `WinId`, the `CGWindowID` from the private `_AXUIElementGetWindow` (`winman::ids`, its only caller; an error or the null id is not a window); `start(on_change) -> bool` (false without Accessibility permission) starts one named thread `flick-ax-<pid>` with its own `CFRunLoop` per regular app except Flick and loginwindow (`winman::thread`; an app that turns regular after launch is adopted when it activates or on the next mouse up, with `Change::Launched`, and so is an app whose thread ended because it never answered AX within its setup tries), and `stop` (the module's `Drop`) ends them and every observer; each thread owns its app's AX elements, which never leave it, and its AX observer, and runs the jobs the main thread sends it, so a hung app blocks only its own thread (no AX messaging timeout); app threads keep a shared cache of plain `WinInfo { id, app: AppInfo { pid, bundle_id, hidden }, title, frame, subrole, minimized, fullscreen, fullscreen_button: Button::{Missing, Disabled, Enabled}, close_button, minimize_button, identifier (`AXIdentifier`), title_buttons, focus: Focus { focused, main }, level }` (the level is `kCGWindowLayer` from `CGWindowListCopyWindowInfo`; a focus change re-reads every window of that app) and queue `Change`s, and the first change after a `drain` calls `on_change` (any thread; it only posts `ModuleChanged`), except that an `AXTitleChanged` reads only the title and queues `Retitled` at most once per window between drains, waking only when the window gained or lost its title; `drain() -> Vec<Change>`, `snapshot() -> Vec<WinInfo>` (the cache, never asks an app) and `refresh()` (rescan every app) on the main thread; `set_frames(&[(WinId, Rect)])` is fire-and-forget, one job per app so apps run in parallel, a newer set for a window replacing one still waiting (`winman::frame::Pending`), applied size, position, size with `AXEnhancedUserInterface` off around the batch; `focus(id)` sets `AXMain`, raises, then sets the app `AXFrontmost`; `close(id)` presses the close button; `winman::hide` (flick-d330): `place(frames, notify) -> Batch` is `set_frames` plus one ack job per app thread after it (an ack also counts when its job is dropped because the app thread ended), so `Batch::finished`/`wait(max)` say when every app applied the batch and `notify` (any thread) hears it; `hide(windows, notify)` parks each window, size kept, with its top-left 1 px inside the bottom-right (x = maxX-1) or bottom-left (x = minX+1-width) corner of its screen's visible area (y = maxY-1), the corner whose probes just outside the screen frame touch fewer other screens (diagonal 10x, tie bottom-right; pure `winman::corner`, 100% floor, `AeroSpace` `MacWindow.swift`); `stray(frame)` centres a window found parked at any screen's corner; `exists(id)` asks the window server (`kCGWindowLayer`), no Accessibility needed), `status_item` (menu bar items, one per owner module: `activity`, `kota`), `hud` (corner cards, one non-activating `NSPanel` per card id that never activates Flick and becomes key only when the user clicks a text field or `hud::focus_top` moves the keyboard into the newest card (then it routes the edit keys and the card keys itself): `show`/`show_card` upsert by id in place, `update`/`update_card`, `dismiss`, `dismiss_all`; content is a `hud::Content` drawn by `text`, or a `core::card::Card` with the module-owned `hud::CardUi` (pending, error line, shell confirm, a muted note line) drawn by `card_view` (blocks, status line, action buttons, a muted line under them per disabled action with its reason, since `AppKit` shows no tooltips while Flick is inactive, the confirm step with the exact command), with its pure layout and text rules in `hud::card_layout` (100% floor); a redraw keeps what the user typed or picked unless the update changed that input's initial value; the pure `hud::stack` (100% floor) stacks them newest nearest the corner with at most `max_cards` visible and a `+N more` pill (a click on it pages through the stack, `stack::cycle`: the visible cards go to the back and every card that then shows starts its full timeout again), on the screen the stack first appeared on; each card has its own timeout with hover hold, which runs only while the user is at the Mac (`hud::timeout`: no input since it was set, or a timer that fired late after a sleep, waits for input and then restarts the full timeout), and an x close button, and Esc (a key monitor installed only while cards show) dismisses the cards that are not `sticky`; user and timeout dismissals go to one fn-pointer handler, `hud::on_dismiss`, and action presses (card id, action id, values JSON read from the live inputs) to another, `hud::on_press`; Cancel on a confirm presses `hud::CANCEL`; `hud::embed::Embedded::draw(card, ui, width, before)` draws the same card into another window's view (a surface transcript row), carrying live input values from `before`, and presses on embedded cards go to `hud::embed::on_press(fn(view key, tag))` instead; card text blocks render styled markdown-lite through `surface::render` in a non-selectable text view; keyboard reach: `hud::focus_top` makes the newest card key without activating Flick and `hud::unfocus` gives the keyboard back to the front app, the card staying; while a card holds it, the pure `hud::keys` (100% floor) maps Tab/Shift-Tab to its controls, ⌘1..⌘6 and ⌘↵ to presses through the same path as clicks, ⌥↑/⌥↓ to the card above/below and Esc to giving the keyboard back (never a dismissal); any press gives it back too), `surface` (generic key-capable floating windows for conversations and dashboards, knowing no module: several keyed by `SurfaceId(&'static str)` in a `thread_local` map; `open(id, &Spec { title, autosave, size, min_size, placeholder, input: Single|Multi, hide_on_blur, private: Option<banner text>, align: Bottom|Top }, Handlers)` once; a private surface (flick-f218) has `sharingType` none (out of screenshots, screen recording and window sharing), is not restorable or in the Windows menu, keeps the spec title as its window title, shows a banner strip and an accent outline, turns off every input text service (spell check, grammar, autocorrect, completion, inline prediction, Writing Tools, math, link/data detection, undo; pure `surface::privacy`, 100% floor) and the input's context menu, makes bubbles unselectable, copies ⌘C/⌘X selections only through `pasteboard::set_text_concealed` (nothing selected: the key goes to `Handlers::key`), and refuses `snapshot`; `show` (on the screen under the pointer, kept in place if it already is, else centred; makes it key, and the input first responder only if it is not already), `hide`, `is_visible`, `is_key`, `snapshot` (`cacheDisplayInRect`); `set_header(&Header { title, subtitle, status: Idle|Busy|Error })`, `set_chips(&[Chip { label, symbol }])`, `input`, `set_input`, `set_notice`; `set_rows(&[Row])`, the transcript: `Row::Bubble { key, version, side: Mine|Theirs|System, header, time, md, state: Done|Streaming|Pending|Failed }` (selectable markdown-lite text in a bubble with a header line and a spinner or failure badge; in a normal surface (`surface::bubble`, flick-0955) the row is not window background, so a drag on it selects instead of moving the window, a click on the fill goes to the text, the text takes the first click of a window that is not key, and its context menu starts with Copy Message, the whole message `rows::message_text`), `Row::Card { key, version, card: &core::card::Card, ui: hud::CardUi }` (the HUD card renderer, embedded) and `Row::Divider { text }`, stacked in a flipped scroll document, bottom-aligned while short (`Spec::align` `Top`, for a dashboard such as the fleet window: top-aligned, and the scroll never pins to the bottom); rows are diffed by (kind, key, version) so unchanged rows keep their views (and a card its typed values), and the module must bump `version` whenever a row's content or card UI changes; redraws coalesce on a 50 ms timer (flushed at once by `show` and `snapshot`); a bottom-aligned view stays scrolled to the bottom only if it was at the bottom (`rows::pinned`); `surface::render` turns `core::markup` into an `NSAttributedString` (semibold, italic trait, monospaced shaded code and code blocks, heading sizes, hanging bullet indents, the link attribute only for `http(s)` URLs). Window: a borderless `NSPanel` subclass, Borderless|NonactivatingPanel|Resizable, floating, CanJoinAllSpaces|FullScreenAuxiliary, movable by background, frame autosave. Focus: Flick never activates; the app in front stays active and gets its key window back when the surface hides. Keys: edit keys first (`edit`), then every other ⌘ key and Return/Escape/Up/Down in the input reach `Handlers::key` as a `Keystroke { key: Return|Escape|Up|Down|Char, cmd, shift, opt }`; an untaken Return submits (⇧/⌥ Return adds a line in `Multi`), an untaken Escape hides and calls `closed`. Handlers are fn pointers called on the main thread with no surface state borrowed: `key` synchronously, `submit` (input cleared first), `chip_removed`, `closed` (user hides only, never after `hide`) and `card_action(id, card id, action id, values JSON)` (an embedded card's press; over-cap values show the error on the card instead) on a later run loop turn; they only queue or post, never borrow app state. Pure `surface::geometry` (placement, min size, part frames), `surface::keys` (keystroke mapping, fallbacks), `surface::rows` (row diff, scroll pin, coalescing, badges, row frames) and `surface::style` (markup to styled runs, link filter) have 100% floors), `pill` (the dictation recording pill, separate from `hud`: one non-activating, mouse-ignoring `NSPanel` at the bottom centre of the screen under the pointer; `show(Phase)` with `Recording(fn() -> f32)` (red dot, level bar redrawn by a self-rescheduling 50 ms `timer::after` only while recording, so idle Flick has no timer), `Transcribing`, `Result(&str)` (hides after 1.5 s) and `Error(&str)` (4 s); `hide`, `shown`; Esc through key monitors installed only while it shows hides it and, while recording or transcribing, calls the one fn-pointer handler `pill::on_cancel`; the pure `pill::layout` has a 100% floor), `clock` (local UTC offset), `notify` (`UNUserNotificationCenter`), `capture` (`/usr/sbin/screencapture`, PNG size, the Screen Recording check and prompt), `context` (what the user is looking at when a window is summoned, knowing no module: `front(selection) -> Option<Front { pid, app, bundle_id, window, selection }>` from `workspace::app_identity`, `ax::focused_window_title` and `ax::selected_text(pid)` (the focused element's `AXSelectedText` with a 0.2 s AX messaging timeout per element, nothing for a secure text field or a whitespace-only selection, never a synthetic ⌘C), None when Flick itself is in front; `shoot_display(hide, restore, work)` checks Screen Recording first (`ShotError::NotPermitted`, nothing hidden), resolves the display under the pointer, calls `hide`, and on a worker waits `rules::SETTLE` (150 ms), screencaptures that display silently to a fresh temp PNG, queues `restore` on the main thread (also if the worker dies) and then hands `work` the `Shot` or `ShotError`, still on the worker, which owns and deletes the file; pure `context::rules`, 100% floor), `ink` (annotation: the pure shape model `ink::model` with a 100% coverage floor, the key legend `ink::legend` (pure, 100% floor; the `help` module lists its keys too) and `ink::hud` that draws it, the `FlickInkView` canvas, the editor window and the per-display draw overlay with the cursor halo), `poll` (`poll(2)` on sockets, for the network accept threads). Every function runs on the main thread, except `keytap`'s and `poll`'s (any thread), `winman`'s AX work (on its per-app threads; its API is called on the main thread) and `capture::run`, which blocks until screencapture exits (`context::shoot_display` runs it and its `work` on a worker): launcher and hotkey captures run it on a worker thread, never an area or window selection on the main thread. |
+| platform | `src/platform/` | All `unsafe`, objc2, `AppKit`, CF, AX, `CoreGraphics` and Carbon code. Exposes safe functions: `workspace`, `files` (Trash; the only removal path), `pasteboard` (text, and PNG with TIFF through `set_png`; `snapshot`/`restore` of every item and type, and `set_transient_text`, marked `org.nspasteboard.TransientType` + `ConcealedType` so clip history skips it, returning the change count to compare before a restore; `set_text_concealed`, the same markers for copies out of a private surface), `mic` (`AVCaptureDevice` audio authorization: `status`, `request`; class looked up at run time, no AVFoundation crate), `ax`, `spaces`, `screens` (`visible_areas`, and `all() -> Vec<Screen { id, builtin, frame, visible, name }>`, the `CGDirectDisplayID` and `CGDisplayIsBuiltin`, for screen pins), `hotkeys`, `keytap` (the shared keyboard event tap), `hid` (Caps Lock to Right Control via `hidutil`), `timer`, `panel` (the launcher: rows with a symbol tint `panel::Tone` (system green, orange, red; secondary label for `Neutral`); the read-only text block under them, a non-editable, non-selectable text view in a scroll view sized to whole lines, scrolled by the mouse and by `scroll_text(TextScroll::{Lines, HalfPages, Top, Bottom})`, with new text at its top, or at its end and following it for `Frame::text_tail` (pure `panel::scroll`, 100% floor); and `set_opacity`, the alpha of the blur backdrop that sits under the content, so text stays opaque), `edit` (the shared ⌘X/⌘C/⌘V/⌘A/⌘Z/⇧⌘Z routing that `panel`, `hud` and `surface` windows call first in `performKeyEquivalent:`, since Flick has no Edit menu), `events`, `app`, `axwatch` (one AX observer for window and title changes), `winman` (window management for `tile`: AX and window-server calls on per-app threads, the window cache, frame sets and parking; see [winman threading](#winman-threading)), `status_item` (menu bar items, one per owner module: `activity`, `kota`), `hud` (corner cards, one non-activating `NSPanel` per card id that never activates Flick and becomes key only when the user clicks a text field or `hud::focus_top` moves the keyboard into the newest card (then it routes the edit keys and the card keys itself): `show`/`show_card` upsert by id in place, `update`/`update_card`, `dismiss`, `dismiss_all`; content is a `hud::Content` drawn by `text`, or a `core::card::Card` with the module-owned `hud::CardUi` (pending, error line, shell confirm, a muted note line) drawn by `card_view` (blocks, status line, action buttons, a muted line under them per disabled action with its reason, since `AppKit` shows no tooltips while Flick is inactive, the confirm step with the exact command), with its pure layout and text rules in `hud::card_layout` (100% floor); a redraw keeps what the user typed or picked unless the update changed that input's initial value; the pure `hud::stack` (100% floor) stacks them newest nearest the corner with at most `max_cards` visible and a `+N more` pill (a click on it pages through the stack, `stack::cycle`: the visible cards go to the back and every card that then shows starts its full timeout again), on the screen the stack first appeared on; each card has its own timeout with hover hold, which runs only while the user is at the Mac (`hud::timeout`: no input since it was set, or a timer that fired late after a sleep, waits for input and then restarts the full timeout), and an x close button, and Esc (a key monitor installed only while cards show) dismisses the cards that are not `sticky`; user and timeout dismissals go to one fn-pointer handler, `hud::on_dismiss`, and action presses (card id, action id, values JSON read from the live inputs) to another, `hud::on_press`; Cancel on a confirm presses `hud::CANCEL`; `hud::embed::Embedded::draw(card, ui, width, before)` draws the same card into another window's view (a surface transcript row), carrying live input values from `before`, and presses on embedded cards go to `hud::embed::on_press(fn(view key, tag))` instead; card text blocks render styled markdown-lite through `surface::render` in a non-selectable text view; keyboard reach: `hud::focus_top` makes the newest card key without activating Flick and `hud::unfocus` gives the keyboard back to the front app, the card staying; while a card holds it, the pure `hud::keys` (100% floor) maps Tab/Shift-Tab to its controls, ⌘1..⌘6 and ⌘↵ to presses through the same path as clicks, ⌥↑/⌥↓ to the card above/below and Esc to giving the keyboard back (never a dismissal); any press gives it back too), `surface` (generic key-capable floating windows for conversations and dashboards, knowing no module: several keyed by `SurfaceId(&'static str)` in a `thread_local` map; `open(id, &Spec { title, autosave, size, min_size, placeholder, input: Single|Multi, hide_on_blur, private: Option<banner text>, align: Bottom|Top }, Handlers)` once; a private surface (flick-f218) has `sharingType` none (out of screenshots, screen recording and window sharing), is not restorable or in the Windows menu, keeps the spec title as its window title, shows a banner strip and an accent outline, turns off every input text service (spell check, grammar, autocorrect, completion, inline prediction, Writing Tools, math, link/data detection, undo; pure `surface::privacy`, 100% floor) and the input's context menu, makes bubbles unselectable, copies ⌘C/⌘X selections only through `pasteboard::set_text_concealed` (nothing selected: the key goes to `Handlers::key`), and refuses `snapshot`; `show` (on the screen under the pointer, kept in place if it already is, else centred; makes it key, and the input first responder only if it is not already), `hide`, `is_visible`, `is_key`, `snapshot` (`cacheDisplayInRect`); `set_header(&Header { title, subtitle, status: Idle|Busy|Error })`, `set_chips(&[Chip { label, symbol }])`, `input`, `set_input`, `set_notice`; `set_rows(&[Row])`, the transcript: `Row::Bubble { key, version, side: Mine|Theirs|System, header, time, md, state: Done|Streaming|Pending|Failed }` (selectable markdown-lite text in a bubble with a header line and a spinner or failure badge; in a normal surface (`surface::bubble`, flick-0955) the row is not window background, so a drag on it selects instead of moving the window, a click on the fill goes to the text, the text takes the first click of a window that is not key, and its context menu starts with Copy Message, the whole message `rows::message_text`), `Row::Card { key, version, card: &core::card::Card, ui: hud::CardUi }` (the HUD card renderer, embedded) and `Row::Divider { text }`, stacked in a flipped scroll document, bottom-aligned while short (`Spec::align` `Top`, for a dashboard such as the fleet window: top-aligned, and the scroll never pins to the bottom); rows are diffed by (kind, key, version) so unchanged rows keep their views (and a card its typed values), and the module must bump `version` whenever a row's content or card UI changes; redraws coalesce on a 50 ms timer (flushed at once by `show` and `snapshot`); a bottom-aligned view stays scrolled to the bottom only if it was at the bottom (`rows::pinned`); `surface::render` turns `core::markup` into an `NSAttributedString` (semibold, italic trait, monospaced shaded code and code blocks, heading sizes, hanging bullet indents, the link attribute only for `http(s)` URLs). Window: a borderless `NSPanel` subclass, Borderless|NonactivatingPanel|Resizable, floating, CanJoinAllSpaces|FullScreenAuxiliary, movable by background, frame autosave. Focus: Flick never activates; the app in front stays active and gets its key window back when the surface hides. Keys: edit keys first (`edit`), then every other ⌘ key and Return/Escape/Up/Down in the input reach `Handlers::key` as a `Keystroke { key: Return|Escape|Up|Down|Char, cmd, shift, opt }`; an untaken Return submits (⇧/⌥ Return adds a line in `Multi`), an untaken Escape hides and calls `closed`. Handlers are fn pointers called on the main thread with no surface state borrowed: `key` synchronously, `submit` (input cleared first), `chip_removed`, `closed` (user hides only, never after `hide`) and `card_action(id, card id, action id, values JSON)` (an embedded card's press; over-cap values show the error on the card instead) on a later run loop turn; they only queue or post, never borrow app state. Pure `surface::geometry` (placement, min size, part frames), `surface::keys` (keystroke mapping, fallbacks), `surface::rows` (row diff, scroll pin, coalescing, badges, row frames) and `surface::style` (markup to styled runs, link filter) have 100% floors), `pill` (the dictation recording pill, separate from `hud`: one non-activating, mouse-ignoring `NSPanel` at the bottom centre of the screen under the pointer; `show(Phase)` with `Recording(fn() -> f32)` (red dot, level bar redrawn by a self-rescheduling 50 ms `timer::after` only while recording, so idle Flick has no timer), `Transcribing`, `Result(&str)` (hides after 1.5 s) and `Error(&str)` (4 s); `hide`, `shown`; Esc through key monitors installed only while it shows hides it and, while recording or transcribing, calls the one fn-pointer handler `pill::on_cancel`; the pure `pill::layout` has a 100% floor), `clock` (local UTC offset), `notify` (`UNUserNotificationCenter`), `capture` (`/usr/sbin/screencapture`, PNG size, the Screen Recording check and prompt), `context` (what the user is looking at when a window is summoned, knowing no module: `front(selection) -> Option<Front { pid, app, bundle_id, window, selection }>` from `workspace::app_identity`, `ax::focused_window_title` and `ax::selected_text(pid)` (the focused element's `AXSelectedText` with a 0.2 s AX messaging timeout per element, nothing for a secure text field or a whitespace-only selection, never a synthetic ⌘C), None when Flick itself is in front; `shoot_display(hide, restore, work)` checks Screen Recording first (`ShotError::NotPermitted`, nothing hidden), resolves the display under the pointer, calls `hide`, and on a worker waits `rules::SETTLE` (150 ms), screencaptures that display silently to a fresh temp PNG, queues `restore` on the main thread (also if the worker dies) and then hands `work` the `Shot` or `ShotError`, still on the worker, which owns and deletes the file; pure `context::rules`, 100% floor), `ink` (annotation: the pure shape model `ink::model` with a 100% coverage floor, the key legend `ink::legend` (pure, 100% floor; the `help` module lists its keys too) and `ink::hud` that draws it, the `FlickInkView` canvas, the editor window and the per-display draw overlay with the cursor halo), `poll` (`poll(2)` on sockets, for the network accept threads). Every function runs on the main thread, except `keytap`'s and `poll`'s (any thread), `winman`'s AX work (on its per-app threads; its API is called on the main thread) and `capture::run`, which blocks until screencapture exits (`context::shoot_display` runs it and its `work` on a worker): launcher and hotkey captures run it on a worker thread, never an area or window selection on the main thread. |
 | core | `src/core/` | Plain Rust: `Item`, `ItemId`, `Outcome`, `ListView`, `Form`, `Action`, `Confirm`, `Module`, `Registry`, `Event`, `Ranker` and frecency, control protocol types (`core::control`) and later answers of verbs (`core::later`), the span clock (`core::track`: idle backdating, pause/resume, title normalization, flicker merge, local-day split; `track::civil`: day starts, dates, local times, short durations and range clipping for the `activity` and `task` reports), the card model (`core::card`: KOTA card schema v1, parser with caps and degrade-to-text, normalized JSON, `plain()` fallback; `core::card::action`: the closed `do` vocabulary, its policy (remote-origin `flick` words must pass `net_policy`; `open_app` takes a name or bundle id, never a path), the press values JSON), shared by `message`, `platform::hud`, chat and the status item; the markdown-lite parser (`core::markup`: `parse(md) -> Vec<Block>` of paragraph / heading 1-3 / bullet / fenced code blocks holding `Span { text, style: Style { bold, italic, code }, link }`, never panics, unclosed markers stay literal; `platform::surface::render` draws the blocks styled, for surface bubbles and HUD card text blocks; `plain(md)` is the plain-text form), and the SQLite store and its migrations (`core::store`). Unit tests run without `AppKit`. |
 | modules | `src/modules/<name>/` | One directory per feature. Registered in `src/modules/mod.rs`. |
 | ui | `src/ui.rs` | Turns `Item`s and `Form`s into the rows and form fields that `platform::panel` draws. Forwards typing and keys to the controller. Keeps the last view or form it handed the panel as a text outline, `ui::scene()` (pure `ui::scene`, 100% floor): `screen:` (`root`, `list`, `actions`, `confirm` from `Screen::kind`, or `form`), `title:` or the search `query:`, `rows: a-b of n` with the visible rows (1-based index, `>` on the selected one, ` — subtitle`, `  [accessory]`, a non-neutral tone), or `empty:`, then `footer:`, `action:` and the `text:` block; a form lists `fields:` (`>` on the focused one, the value quoted, its placeholder while empty, required, multiline) and its `error:`. Knows no feature. |
@@ -219,20 +219,9 @@ Sources:
   `activity` module follows the front app only while recording with `titles` or `urls` on and
   posts `WindowChanged` from the coalesced (1 s trailing) callback. `axwatch::stop` removes it.
   `activity`'s `Drop` (a reload disabled it) stops the follow and hides its recording dot.
-- `platform::winman` observes every regular app, beside `axwatch` (which stays as is for
-  `activity`): on each app's own thread one AX observer with `AXWindowCreated`,
-  `AXFocusedWindowChanged` and `AXMainWindowChanged`, and per window `AXUIElementDestroyed`,
-  `AXWindowMiniaturized`, `AXWindowDeminiaturized`, `AXMoved`, `AXResized` and `AXTitleChanged`
-  (`Change::Retitled`, so a cached title is fresh without waiting for another notification; it
-  reads only `AXTitle`, is queued at most once per window between drains and calls `on_change`
-  only when a window gained or lost its title, so a chatty terminal title never wakes `tile`);
-  windows that exist when a thread starts come from one `AXWindows` enumeration. On the main thread,
-  `NSWorkspace` launch, terminate, hide and unhide start and end app threads, an activation
-  watches an app that turned regular after it launched (accessory to regular activation policy),
-  and a global left-mouse-up monitor queues `Change::MouseUp`, adopts any regular app not yet
-  watched and rescans every app, because `AXUIElementDestroyed` does not always come. Nothing
-  is installed before `start`. Callbacks only update winman's cache and queue a `Change`; the
-  `on_change` they call only posts (mx-fcbc43). The module drains the changes on `ModuleChanged`.
+- `platform::winman` observes every regular app for `tile`, beside `axwatch` (which stays as is
+  for `activity`): its threads, observers and change queue are in
+  [winman threading](#winman-threading).
 - `platform::browser::front_tab_url(bundle)` runs `osascript` and blocks on the browser (and
   on its Automation prompt, killed after 30 s as `Failed`), so `activity` calls it only from
   its one URL worker thread, which leaves the answer in the module's inbox and posts `ModuleChanged`.
@@ -285,14 +274,8 @@ Sources:
   each call; an `op: event` call, which `Started`, `Reloaded`, `Wake`, `Unlocked` and
   `LauncherOpened` queue for each extension that subscribes, runs only when no other call
   waits, coalesced per kind, is killed and waits again when a user's call is queued, and
-  posts only when it failed or warned), `tile` (winman's `on_change` after each drain, and
-  each `winman::hide` batch once every app applied it; the module then drains winman and
-  reads its whole snapshot, the screens, the frontmost app, the mouse button and, for a new
-  window, whether its app is regular (`rules::Facts::accessory`, flick-ee6687), and
-  reconciles; `DisplaysChanged` reconciles too and parks the parked windows again at their
-  screens' corners now; `Locked`/`Sleep` hold the windows AX loses until 10 s after
-  `Unlocked`/`Wake`, which reconcile, so they go back to their workspaces and tree places,
-  flick-6e88).
+  posts only when it failed or warned), `tile` (winman's `on_change` after each drain, and each `winman::hide` batch once every
+  app applied it; the module then syncs, see [Model and sync](#model-and-sync)).
 - `TaskChanged { task }` is the one link between `task` and `activity`, which never read
   each other's tables. Producer: the `task` module (`src/modules/tasks/`), with
   `events::post` on every start, switch and stop (launcher or CLI), at `Started` when a
@@ -676,14 +659,9 @@ flags changed). Only the `keys` module uses it (`src/modules/keys/wire.rs`).
 - `tile_hidden` (owner `tile`, migration 1, `src/modules/tile/store.rs`, flick-d330): one row
   per window `tile` parked, by `id` (the `CGWindowID`, valid across a Flick restart), with
   `pid`, `bundle_id` and its frame before parking (`x`, `y`, `w`, `h`). Written before the
-  window is parked; deleted once it is put back or gone from the window server (a window
-  winman's snapshot misses for a while keeps its row and goes back to its frame when it
-  returns). Quit (menu, `quit`, SIGTERM; an
-  `app::on_terminate` hook on its own connection) and the module's `Drop` put back every row's
-  window that winman knows and wait at most 2 s for the apps; on a timeout every row stays. At
-  `Started` rows whose window the window server no longer has are deleted; the rest are put
-  back as winman reports their windows, and any other window found parked at a screen corner
-  is centred on that screen.
+  window is parked; deleted once it is put back or gone from the window server. When rows go
+  back (quit, a reload that turns tile off, the next `Started`): [Hiding and crash
+  recovery](#hiding-and-crash-recovery).
 - `activity_phone_opens` (owner `activity`, migration 3, flick-b418) holds a phone's app
   opens from flick-ios: `device`, `event_id` (primary key together, so a retried event is
   stored once), `app`, `opened_at`, `received_at`, and nullable `reason` and `minutes` for
@@ -750,9 +728,7 @@ writes a commented default (`DEFAULT_CONFIG`).
   built-in floats) and `[tile.keys]` (action slug = hotkey spec, `""` unbinds; defaults are
   Hyper+h/j/k/l, 1-8, n, p, Tab, arrows and `prefix` Hyper+;). The prefix and resize layers
   (`tile-prefix`, `tile-resize`, flick-c2ea, flick-85f1) have fixed keys. Nothing else: no gaps, normalization options or
-  modes. A reload re-checks every window's kind (tile or float) and moves the open windows of an
-  app whose `[tile.pins]` workspace changed (a pin removed moves nothing); every other window
-  keeps its workspace, and new screen pins re-home the screens.
+  modes. What a reload does to open windows: [Model and sync](#model-and-sync).
 - A module reads its table with `section.get::<Settings>()` into a private type. Give the type
   `#[derive(Default, Deserialize)]` and `#[serde(default)]`. Errors start with `[<id>]: `.
 - `LEGACY` in `src/config.rs` is the only place that knows the old flat keys:
@@ -975,6 +951,225 @@ Protocol: `src/core/control.rs`. Server: `src/control/`. Client: `src/cli/`.
   twice, or stdin a terminal, exits 2. Over 16 KiB or not UTF-8 exits 1 and sends nothing.
   Requests without it never read stdin. The server never sees the word, so this is a client
   convenience (keeps card JSON off argv), not part of the protocol.
+
+## Tile
+
+`src/modules/tile/` is Flick's tiling window manager (flick-292d, plan pl-41fb), which replaces
+the `AeroSpace` trial. It ports `AeroSpace`'s ideas (MIT, commit bc6be84; each ported file
+names its source and `rules.rs` carries the notice), not its command language. It is opt-in
+(`modules::OPT_IN`: on once `[tile]` sets a key) and off in a driven instance
+(`modules::DRIVEN_OFF`), so its behaviour is proven by tests over fake `wire::Hooks`.
+
+### Parts
+
+A pure core and a thin shell. Every part but `mod.rs`, `wire.rs` and `store.rs` is pure Rust
+that never touches a window; each window is a `WinId` (`tile::WinId`, winman's
+`CGWindowID`), the one id every part uses.
+
+| Part | Owns |
+|---|---|
+| `tree` (`tree/ops.rs`, `tree/slot.rs`) | One workspace's split tree. |
+| `nav` | Directional neighbours, read through the `nav::Tree` trait. |
+| `layout` | A tree to one frame per window in a screen area. |
+| `workspace` | The eight workspaces, the screens, the window-to-workspace map. |
+| `rules` | Tile, float or popup for a window; app pins. |
+| `reconcile` (`reload.rs`, `tabs.rs`), `cache`, `suspend` | `Model`: all of the above, kept in step with winman's snapshot. |
+| `commands` | What each action does to the `Model`. |
+| `keys`, `settings`, `ls` | Actions, hotkeys, layers and verb words; `[tile]`; `tile ls`. |
+| `park`, `store` | Which windows are parked, and the crash-safe `tile_hidden` rows. |
+| `mod.rs` | The `Module`: `sync`, `act`, `apply`, `put_back`. |
+| `wire` | `Hooks`: every platform call as a fn pointer (`wire::HOOKS` is winman, `screens`, `workspace`, `events`, `app`); tests swap in fakes over a thread-local window list. |
+
+Prefix commands reach `Model` internals through `pub(super)` fields and methods of
+`reconcile.rs` (mx-68f169).
+
+### Tree
+
+- `Tree` holds a root `Container { orientation: H | V, layout: Tiles | Accordion, children }`,
+  each `Child { weight, node: Window(WinId) | Split(Container) }`, plus the zoomed window and
+  one focus history (most recent first). Its fields are private and every op ends with
+  normalization (always on, no setting), so a caller only sees a normalized tree: empty
+  non-root containers go; a non-root container with one child is replaced by that child, which
+  keeps its weight and index; a root holding only a container takes that container's
+  children, layout and orientation (the root may hold a single window); nested containers
+  alternate orientation from the root; weights are positive and finite; each window appears
+  once; zoom and history hold only windows in the tree.
+- Ops: `insert` (right after the window focused last, in its container, else at the end of
+  the root; weight is its siblings' mean), `remove`, `swap`, `rename` (a native tab took the
+  id), `focus`, `join(win, orientation, forward)` (`win` and the branch beside it that way
+  move into a new container of the opposite orientation), `reset` (flatten, equal weights),
+  `balance`, `set_layout` (the same layout again flips the root's orientation, so every
+  nested one flips), `toggle_zoom`, and `resize(win, orientation, delta, area, opts)` (in the
+  nearest `Tiles` container from `win` up that splits that way; the weights become pixel
+  sizes, siblings give or take in proportion, each tile keeps `MIN_TILE`, 20 px).
+- `slot(win) -> Slot` and `insert_at(win, &Slot)`: a window taken out and put back with
+  nothing else changed gives the same tree, normalization included; otherwise it lands near
+  its old place. A container's recent child (`recent_child`) is the one holding the window
+  focused last under it, derived from the one history, so no op keeps a per-container index.
+
+### Nav
+
+`nav::Tree` (root, leaf, parent, child, len, orientation, recent, window) is all the walk
+reads; `tree::Tree` implements it with `tree::Handle` (`Copy`, valid until the tree changes)
+as the node (mx-fb528c). `neighbour(t, from, dir)` goes up to the first container of `dir`'s
+orientation with a child beside the branch that way, then down that child to the window
+against the near edge, taking the recent child across the other orientation. `focus_target`
+crosses at the tree's edge to `screen_toward` (the nearest screen whose centre lies within 45°
+of `dir`) and enters its visible workspace at the near edge (`entry`), or answers
+`Target::Screen` when that workspace has no tiles. Swap stays inside the tree.
+
+### Layout
+
+`layout(tree, area, Opts { stacked }) -> Vec<(WinId, Frame)>`: whole pixels in Accessibility
+coordinates (origin top-left), no gaps. `Tiles` splits a container by weight, rescaled on
+every layout, edges rounded so tiles meet with no gap or overlap. `Accordion` gives each
+child the container but for `ACCORDION_PADDING` (30 px) at each end, the recent child on
+top. A zoomed window gets the whole workspace; the others keep their tiles behind it.
+`stacked` (a screen above another) takes the bottom pixel off, as macOS can refuse the upper
+screen's full height. `rect_at` gives a container's frame, for `resize`.
+
+### Workspaces
+
+`Workspaces` has `COUNT` (8) fixed `Ws`, each pinned by an ordered `Match` list
+(`built-in`, `main`, `secondary` = the other of exactly two, else part of a display name,
+ignoring case). `home(ws)` is the first match, else the built-in screen, else the main one;
+a workspace with no pin shows on the focused screen. It keeps one visible workspace per
+screen, the focused one and the one before it (back-and-forth), and each managed window's
+workspace. `set_screens` keeps each screen's workspace when it still belongs there, else
+gives the screen one pinned to it, else an unpinned one, else any, preferring workspaces that
+were visible; an empty list (macOS mid-change) is ignored. `switch` to a workspace visible on
+another screen only moves focus there; otherwise the workspace replaces the one on its home
+screen (no pin: the focused screen). Switches and `put` return a `Plan { show, hide }`, show
+first, which flickers less.
+
+### Rules
+
+`Rules::kind(&Facts) -> Tile | Float | Popup` over what winman reads from a window, plus
+`accessory = !workspace::is_regular(pid)`. A popup is never managed: a window its app places
+itself (Ghostty's quick terminal, Xcode's Open Quickly, by `AXIdentifier`), an accessory
+app's window without a close button, or one with no buttons and no focus that sits above the
+normal level or has a nonstandard subrole and no title. A float: the built-in apps (Flick,
+System Settings, Simulator, Photo Booth), `[tile] float`, and dialogs (a nonstandard
+subrole, no enabled fullscreen button outside `NO_FULLSCREEN_BUTTON`, 1Password above the
+normal level, Firefox Picture in Picture, Ghostty's settings). Everything else tiles.
+`pin(bundle)` is the workspace an app's new windows open on.
+
+### Model and sync
+
+`reconcile::Model` is the `Workspaces`, eight `Tree`s, the `Rules`, each managed window's
+kind (`by_hand`: set by the prefix's f, which a rules re-check leaves), focus, the `Cache`
+and float frames waiting for the next `moves`. `World { windows, front, mouse_down, screens,
+regular }` comes in; `Moves { show, place, hide }` goes out. `Tile::sync` runs at `Started`, on
+`ModuleChanged { module: "tile" }` (after `winman::drain`: tile reads the whole snapshot,
+never the change list), `DisplaysChanged`, `Reloaded`, and `Unlocked`/`Wake`:
+
+1. `Parking::catch_up`: rows a killed Flick left put their window back as winman reports it;
+   any other window at a hide corner is centred (`winman::hide::stray`); a parked window the
+   snapshot loses but the window server still has keeps its row and workspace (flick-8f43,
+   flick-cb18); the rest that left are `gone`.
+2. `Suspend::forget`: while locked or asleep, and for `suspend::GRACE` (10 s) after the
+   unlock or wake, windows that left are held, not forgotten (AX reports every window
+   destroyed on a lock, then the same ids again).
+3. `take_over_tabs`: one window of an app gone and one new one of the same app in one sync is
+   a native tab; the new id takes the old one's workspace, kind, slot and focus.
+4. `Model::update`: new screens; after a reload, every kind re-checked and re-pinned apps
+   moved (`reload.rs`); new windows through the rules (none while the left mouse button is
+   down: a tab being dragged out); a popup re-checked every sync until it passes; a tile that
+   is minimized, full screen, of a hidden app or not reported leaves its tree into the
+   `Cache` with its `Slot`, and rejoins there, the last to leave first; a closed window's
+   workspace and kind stay cached (64) in case its id returns; then focus.
+5. `apply`: `Model::moves`, then the `tile_hidden` rows of the windows to park (an error parks
+   and moves nothing), then bring back (a tile to its layout frame, a float to its saved
+   frame) and place, then park. A tile is placed only when its layout frame changed, it comes
+   back from its corner, or something else moved it, so a window that refuses its frame is
+   not asked again in a loop.
+
+Focus comes from macOS: only a change of the window macOS reports focused moves tile's focus,
+so a sync that reads winman's cache before a focus request landed does not undo it. A focused
+window on a hidden workspace (cmd-Tab, a Dock click) shows that workspace (flick-0ae1). A
+focused window that closes hands focus to the one focused before it on the focused workspace,
+and macOS's own pick in the same sync does not switch workspaces.
+
+Actions (`Tile::act`, from a hotkey, a layer key or a verb) first follow a focus change macOS
+reported but tile has not synced, then run `commands::run` on a copy of the model and
+`apply`; a failed row write restores the copy. `Done` says what to close and focus through the
+hooks. A workspace switch logs its time once every batch is applied.
+
+A reload (`configure`, `reload.rs`): each screen keeps its workspace when it still belongs
+there; the next `update` re-checks every window's kind and moves the open windows of an app
+whose `[tile.pins]` workspace changed (a float centred on that workspace's screen when it
+shows; a pin removed moves nothing); every other window keeps its workspace.
+`DisplaysChanged` syncs, then parks the parked windows again at their screens' corners now
+(`Parking::again`).
+
+### Hiding and crash recovery
+
+A hidden workspace's windows are parked, not minimized and not on native Spaces:
+`winman::hide::hide` moves each one, size kept, 1 px inside a bottom corner of its screen's
+visible area, at the corner whose probes touch fewer other screens (`winman::corner`, 100%
+floor), since macOS pulls a window that is wholly off screen back on (mx-29e531). The
+invariant: a window's `tile_hidden` row is written before it is parked and deleted once it
+is back or gone from the window server. Quit (menu, `quit`, SIGTERM: `wire::on_quit`
+installs an `app::on_terminate` hook with its own store connection) and the module's `Drop`
+(a reload turned tile off) put back every row's window that winman knows and wait at most
+`QUIT_WAIT` (2 s) with `Batch::wait`, a dropped job counting as answered (mx-8a6b07); on a
+timeout every row stays. At `Started` (after `kill -9` or a crash) rows whose window the
+window server no longer has are deleted and the rest go back as winman reports their windows
+(step 1 above). `tile restore` moves every window onto the focused workspace.
+
+### Keys and layers
+
+`keys::Action` is every action. The always-on ones bind on Hyper (h/j/k/l, 1-8, n, p, Tab,
+arrows, ;), each overridable or unbound (`""`) by slug in `[tile.keys]`; tile binds right
+after the launcher, so it owns the Hyper window keys. Hyper+; arms the one-shot layer
+`tile-prefix`, whose r arms the modal `tile-resize` (`Module::layers`, `Cx::arm_layer`,
+`core::layer`: transient Carbon hotkeys, so they fire under secure input, mx-f18798); layer
+keys are fixed. Verbs map to the same actions (`keys::verb`); a network peer gets only
+`tile ls`.
+
+### winman threading
+
+`platform::winman` (flick-2463) owns every Accessibility and window-server call tile needs,
+behind plain data. Nothing runs until `start(on_change) -> bool` (false without
+Accessibility); `stop` (the module's `Drop`) ends every thread and observer.
+
+- Threads: one named thread `flick-ax-<pid>` with its own `CFRunLoop` per regular app except
+  Flick and loginwindow (`winman::thread`). It owns that app's AX elements, which never leave
+  it, and its AX observer, and runs the jobs the main thread sends through its `Inbox` (a
+  version-0 run loop source wakes it). A hung app blocks only its own thread; there is no AX
+  messaging timeout. An app thread whose setup fails closes its own inbox (`App::ended`), so
+  a dead entry is replaced, never taken for a watched app (mx-3de09f).
+- Observers (`winman::observe`), on each app thread: `AXWindowCreated`,
+  `AXFocusedWindowChanged` and `AXMainWindowChanged` on the app; `AXUIElementDestroyed`,
+  `AXWindowMiniaturized`, `AXWindowDeminiaturized`, `AXMoved`, `AXResized` and
+  `AXTitleChanged` per window, each carrying the window id as refcon; the windows that exist
+  when the thread starts come from one `AXWindows` enumeration. On the main thread
+  (`Global`): `NSWorkspace` launch, terminate, hide and unhide start and end app threads; an
+  activation adopts an app that turned regular after launch, and so does a global
+  left-mouse-up monitor, which also queues `Change::MouseUp` and rescans every app, since
+  `AXUIElementDestroyed` does not always come.
+- Cache and changes (`winman::shared`, every lock held only for a copy or an insert): app
+  threads keep a shared cache of `WinInfo { id, app: AppInfo { pid, bundle_id, hidden },
+  title, frame, subrole, minimized, fullscreen, fullscreen_button, close_button,
+  minimize_button, identifier, title_buttons, focus: Focus { focused, main }, level }` (`level`
+  from `CGWindowListCopyWindowInfo`; a focus change re-reads every window of that app) and
+  queue `Change`s. The first change after a `drain` calls `on_change` (any thread; it only
+  posts `ModuleChanged`, never borrows app state, mx-fcbc43). `AXTitleChanged` reads only the
+  title, queues `Retitled` at most once per window between drains and wakes only when a
+  window gained or lost its title, so a chatty terminal title never wakes tile (mx-1f2667,
+  mx-b22f7d).
+- Main-thread API, none of which waits on an app: `drain`, `snapshot` (the cache, never asks
+  an app), `refresh` (rescan every app), `set_frames` (fire-and-forget, one job per app so
+  apps run in parallel; a newer set for a window still waiting replaces it, `frame::Pending`;
+  size, position, size, with `AXEnhancedUserInterface` off around the batch), `focus`
+  (`AXMain`, raise, then the app's `AXFrontmost`), `close` (presses the close button).
+  `winman::hide` (flick-d330): `place(frames, notify) -> Batch` is `set_frames` plus one ack
+  job per app thread (a job dropped because the thread ended counts as an ack), so
+  `Batch::finished` and `wait(max)` tell when every app applied it and `notify` hears it;
+  `hide(windows, notify)` parks (see above); `stray(frame)` centres a window found at a
+  corner; `exists(id)` asks the window server, no Accessibility needed. Window ids come from
+  the private `_AXUIElementGetWindow` in `winman::ids`, its only caller (an error or the null
+  id is not a window; mx-0a858c).
 
 ## Build stamp, install and rebuild
 
