@@ -100,6 +100,8 @@ mod bridge;
 
 #[cfg(test)]
 pub use clipboard::store::Clips;
+#[cfg(test)]
+pub use tile::win_id as tile_win_id;
 
 /// Every enabled module over `apps`, in `modules!` order. Errors name the bad table.
 pub fn with_apps(config: &Config, apps: Vec<apps::App>) -> Result<Registry, String> {

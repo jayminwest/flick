@@ -225,6 +225,18 @@ fn help_ids_are_fixed_keys() {
 }
 
 #[test]
+fn tile_ids_are_fixed_keys_and_the_window_id() {
+    // Rows of `tile/windows` are `tile:ws:<n>` and `tile:win:<CGWindowID>`, rows of
+    // `tile/keys` `tile:key/<action slug>`; those views do not record use (flick-afb8).
+    let config = crate::config::parse("[tile]\nfloat = [\"com.example.x\"]\n").unwrap();
+    let mut registry = with_apps(&config, vec![]).unwrap();
+    let items = test_cx("", |cx| registry.items(cx));
+    let tile: Vec<&str> = ids(&items).into_iter().filter(|id| id.starts_with("tile:")).collect();
+    assert_eq!(tile, ["tile:keys", "tile:windows"]);
+    assert_eq!(crate::modules::tile_win_id(4242).as_str(), "tile:win:4242");
+}
+
+#[test]
 fn script_ids_are_the_name() {
     // The typed argument of `<keyword> <text>` rides in the arg, not the id.
     let text = "[[script.commands]]\nname = \"Ask KOTA\"\nkeyword = \"k\"\nshell = \"echo {query}\"\n\

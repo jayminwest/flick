@@ -8,7 +8,8 @@
 //! from macOS) and says which windows to place, bring back and park. Hotkeys, the prefix and
 //! resize layers, and verbs (`keys`) run actions (`commands`): focus the window that way
 //! (`nav`), switch workspaces, move a window to another display, and the prefix commands on
-//! the focused window. `tile ls` shows the trees (`ls`).
+//! the focused window. `tile ls` shows the trees (`ls`). Hyper+/ and Hyper+W show the key
+//! cheatsheet (`sheet`) and the windows by workspace (`views`).
 //!
 //! Hiding parks a window 1 px inside a screen corner (`platform::winman::hide`). Crash
 //! safety: a window's row goes into `tile_hidden` (`store`) before it is parked and leaves
@@ -26,12 +27,18 @@ mod park;
 mod reconcile;
 pub mod rules;
 mod settings;
+mod sheet;
 mod store;
 mod suspend;
 #[cfg(test)]
 mod tests;
 pub mod tree;
+mod views;
 mod wire;
+
+/// The id of a `windows` view row, for `crate::characterization`.
+#[cfg(test)]
+pub use views::win_id;
 #[cfg_attr(not(test), expect(dead_code, reason = "tile's later steps use the rest"))]
 pub mod workspace;
 
@@ -44,7 +51,7 @@ use std::time::{Duration, Instant};
 use crate::config::Section;
 use crate::core::store::Store;
 use crate::core::layer::Layer;
-use crate::core::{Binding, Cx, Event, ListView, Module, unknown_verb};
+use crate::core::{Binding, Cx, Event, Item, ItemId, ListView, Module, Outcome, unknown_verb};
 use crate::platform::Rect;
 use crate::platform::winman::WinInfo;
 use crate::platform::winman::hide::Batch;
@@ -232,16 +239,7 @@ impl Tile {
             return Ok(String::new());
         }
         let at = Instant::now();
-        let windows = (self.hooks.snapshot)();
-        let before = self.model.clone();
-        let done = commands::run(&mut self.model, action, &windows);
-        let applied = self.apply(&windows, cx).inspect_err(|_| self.model = before)?;
-        if let Some(w) = done.close {
-            (self.hooks.close)(w);
-        }
-        if let Some(w) = done.focus {
-            (self.hooks.focus)(w);
-        }
+        let (done, applied) = self.change(cx, |m, windows| commands::run(m, action, windows))?;
         let n = self.model.workspaces().focused().number();
         if !matches!(action, Action::Workspace(_)) {
             return Ok(done.said);
@@ -253,6 +251,26 @@ impl Tile {
             return Ok(format!("workspace {n}: {} shown, {} hidden", applied.shown, applied.hidden));
         }
         Ok(format!("workspace {n}"))
+    }
+
+    /// Change the model with `f`, make the screen match, then close and focus what `f` says.
+    /// A failed row write undoes the change.
+    fn change(
+        &mut self,
+        cx: &mut Cx,
+        f: impl FnOnce(&mut Model, &[WinInfo]) -> commands::Done,
+    ) -> Result<(commands::Done, Applied), String> {
+        let windows = (self.hooks.snapshot)();
+        let before = self.model.clone();
+        let done = f(&mut self.model, &windows);
+        let applied = self.apply(&windows, cx).inspect_err(|_| self.model = before)?;
+        if let Some(w) = done.close {
+            (self.hooks.close)(w);
+        }
+        if let Some(w) = done.focus {
+            (self.hooks.focus)(w);
+        }
+        Ok((done, applied))
     }
 
     /// Log the last switch's time once every app applied its frame sets.
@@ -334,9 +352,11 @@ impl Module for Tile {
     fn on_event(&mut self, event: Event, cx: &mut Cx) -> bool {
         match event {
             Event::Started => self.start(cx),
+            // The windows view shows what changed.
             Event::ModuleChanged { module: ID } if self.running => {
                 (self.hooks.drain)();
                 self.sync(cx);
+                return true;
             }
             Event::DisplaysChanged if self.running => {
                 // Parked windows go to their screen's corner as it is now.
@@ -360,7 +380,7 @@ impl Module for Tile {
         false
     }
 
-    /// Hyper+h/j/k/l, 1-8, n, p, Tab, arrows and ;, each overridable in `[tile.keys]`.
+    /// Hyper+h/j/k/l, 1-8, n, p, Tab, arrows, ;, / and W, each overridable in `[tile.keys]`.
     fn hotkeys(&self) -> Vec<Binding> {
         keys::bindings(&self.keys)
     }
@@ -370,13 +390,34 @@ impl Module for Tile {
         keys::layers()
     }
 
+    /// Hyper+/ and Hyper+W toggle the launcher on a view; every other key acts.
     fn hotkey(&mut self, key: &str, cx: &mut Cx) -> Option<ListView> {
-        if let Some(action) = Action::from_slug(key)
-            && let Err(e) = self.act(action, cx)
-        {
-            self.log(&e);
+        match Action::from_slug(key)? {
+            Action::Show(sheet) => return views::open(sheet.view()),
+            action => {
+                if let Err(e) = self.act(action, cx) {
+                    self.log(&e);
+                }
+            }
         }
         None
+    }
+
+    fn items(&mut self, _cx: &mut Cx) -> Vec<Item> {
+        views::root_items()
+    }
+
+    /// Views `keys` and `windows`.
+    fn open(&mut self, view: &str, _cx: &mut Cx) -> Option<ListView> {
+        views::open(view)
+    }
+
+    fn refresh(&mut self, view: &mut ListView, cx: &mut Cx) {
+        self.refresh_view(view, cx);
+    }
+
+    fn activate(&mut self, id: &ItemId, cx: &mut Cx) -> Outcome {
+        self.activate_item(id, cx)
     }
 
     /// `--json` (`cx.json`) makes `ls` answer with a JSON array.

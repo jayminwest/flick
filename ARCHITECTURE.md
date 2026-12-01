@@ -745,7 +745,8 @@ writes a commented default (`DEFAULT_CONFIG`).
   name, first found wins, else the built-in screen; none: the focused screen), `[tile.pins]`
   (bundle id = workspace 1-8 its new windows open on), `float` (bundle ids added to the
   built-in floats) and `[tile.keys]` (action slug = hotkey spec, `""` unbinds; defaults are
-  Hyper+h/j/k/l, 1-8, n, p, Tab, arrows and `prefix` Hyper+;). The prefix and resize layers
+  Hyper+h/j/k/l, 1-8, n, p, Tab, arrows, `prefix` Hyper+;, `show-keys` Hyper+/ and
+  `show-windows` Hyper+W, which toggle tile's views `keys` and `windows`, flick-afb8). The prefix and resize layers
   (`tile-prefix`, `tile-resize`, flick-c2ea, flick-85f1) have fixed keys. Nothing else: no gaps, normalization options or
   modes. A reload keeps every window's workspace and kind; new pins re-home the screens.
 - A module reads its table with `section.get::<Settings>()` into a private type. Give the type

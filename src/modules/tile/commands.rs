@@ -50,7 +50,7 @@ pub fn run(m: &mut Model, action: Action, windows: &[WinInfo]) -> Done {
             Some(w) => Done { focus: Some(w), ..Done::said(format!("moved {w}")) },
             None => Done::said("no window or no display that way"),
         },
-        Action::Arm(_) => Done::default(),
+        Action::Arm(_) | Action::Show(_) => Done::default(),
         Action::Balance => {
             m.balance();
             Done::said(format!("balanced workspace {n}"))
