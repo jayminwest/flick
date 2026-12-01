@@ -74,3 +74,29 @@ fn a_display_that_leaves_and_returns_takes_its_workspace_with_it() {
         assert_eq!(t.model.workspaces().shown_on(1), Some(ws(3)));
     });
 }
+
+#[test]
+fn a_float_parked_while_its_display_was_unplugged_comes_back_on_its_screen_now() {
+    let pins = "[tile]\nworkspaces = [{ screens = [\"built-in\"] }, {}, { screens = [\"secondary\"] }]\n\
+                [tile.pins]\n\"com.example.w2\" = 3";
+    let dialog = WinInfo { subrole: Some("AXDialog".into()), ..win(2, 1100.0) };
+    with_tile(vec![win(1, 0.0), dialog], |t, cx| {
+        SCREENS.with(|s| s.borrow_mut().push(screen(2, DELL)));
+        t.configure(&table(pins)).unwrap();
+        t.on_event(Event::Started, cx);
+        assert_eq!(x_of(2), Some(1100.0));
+        // Unplugged: workspace 3 goes behind 1 on the laptop, the float with it.
+        SCREENS.with(|s| s.borrow_mut().truncate(1));
+        t.on_event(Event::DisplaysChanged, cx);
+        assert_eq!(x_of(2), Some(PARK_X));
+        // Shown on the laptop: centred there, not at its old place on the DELL.
+        run(t, cx, &["ws", "3"]).unwrap();
+        let frame = WINDOWS.with(|w| w.borrow().iter().find(|w| w.id == 2).map(|w| w.frame));
+        assert_eq!(frame, Some(Rect { x: 100.0, y: 100.0, w: 800.0, h: 600.0 }));
+        // On a screen that holds it, a float comes back where it was.
+        run(t, cx, &["ws", "1"]).unwrap();
+        assert_eq!(x_of(2), Some(PARK_X));
+        run(t, cx, &["ws", "3"]).unwrap();
+        assert_eq!(x_of(2), Some(100.0));
+    });
+}

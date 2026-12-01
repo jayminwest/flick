@@ -400,6 +400,19 @@ impl Model {
         parked || self.asked.get(&w) != Some(&f) || (now != f && moved)
     }
 
+    /// Where window `w` goes back to from its corner, given its frame before it was parked:
+    /// that frame, unless its centre is off the screen its workspace is on now (it was parked
+    /// while its display was unplugged, flick-29ded1); then centred on that screen.
+    pub fn back_frame(&self, w: WinId, saved: Rect) -> Rect {
+        let screen = self.ws.workspace_of(w).and_then(|ws| self.ws.screen_of(ws));
+        let (x, y) = (saved.x + saved.w / 2.0, saved.y + saved.h / 2.0);
+        let off = |a: &Rect| !(a.x..a.x + a.w).contains(&x) || !(a.y..a.y + a.h).contains(&y);
+        match screen.and_then(|i| self.ws.screens().get(i)).map(|s| s.area) {
+            Some(area) if off(&area) => centred(saved, area),
+            _ => saved,
+        }
+    }
+
     /// Every tile of every visible workspace, at its frame.
     fn layout(&self) -> BTreeMap<WinId, Frame> {
         let screens = self.ws.screens();

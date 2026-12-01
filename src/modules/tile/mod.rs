@@ -206,7 +206,7 @@ impl Tile {
         for &id in &moves.show {
             let row = self.parking.unpark(id);
             if let Some(r) = row.filter(|_| !place.iter().any(|(p, _)| *p == id)) {
-                place.push((id, r.frame));
+                place.push((id, self.model.back_frame(id, r.frame)));
             }
         }
         cx.store.parked_delete(&moves.show);
