@@ -9,7 +9,7 @@ use super::{ID, QUIT_WAIT, put_back};
 use crate::core::Event;
 use crate::core::store::Store;
 use crate::platform::winman::hide::{self, Batch};
-use crate::platform::winman::{self, WinId, WinInfo};
+use crate::platform::winman::{self, Change, WinId, WinInfo};
 use crate::platform::{Rect, app, events, screens, workspace};
 
 /// What the module reads from and does to the windows on screen.
@@ -19,8 +19,9 @@ pub struct Hooks {
     /// permission. Window changes post `ModuleChanged`.
     pub start: fn() -> bool,
     pub stop: fn(),
-    /// Drop winman's queued changes: the module reads the whole snapshot each time.
-    pub drain: fn(),
+    /// winman's queued changes, oldest first. The module reads the whole snapshot each time;
+    /// the changes tell it about mouse drags (`Change::Moved`, `Resized`, `MouseUp`).
+    pub drain: fn() -> Vec<Change>,
     pub snapshot: fn() -> Vec<WinInfo>,
     /// Move windows to frames; the batch is done once every app applied them.
     pub place: fn(&[(WinId, Rect)]) -> Batch,
@@ -42,6 +43,8 @@ pub struct Hooks {
     pub front: fn() -> Option<i32>,
     /// The left mouse button is down.
     pub mouse_down: fn() -> bool,
+    /// The mouse pointer, in Accessibility coordinates.
+    pub cursor: fn() -> Option<(f64, f64)>,
     /// Focus a window: raise it and activate its app (`winman::focus`).
     pub focus: fn(WinId),
     /// Press a window's close button (`winman::close`); its app may ask to save first.
@@ -53,9 +56,7 @@ pub struct Hooks {
 pub const HOOKS: Hooks = Hooks {
     start: || winman::start(changed),
     stop: winman::stop,
-    drain: || {
-        winman::drain();
-    },
+    drain: winman::drain,
     snapshot: winman::snapshot,
     place: |frames| hide::place(frames, changed),
     hide: |windows| hide::hide(windows, changed),
@@ -67,6 +68,7 @@ pub const HOOKS: Hooks = Hooks {
     screens,
     front: workspace::frontmost_pid,
     mouse_down: events::left_mouse_down,
+    cursor: screens::cursor,
     focus: winman::focus,
     close: winman::close,
     regular: workspace::is_regular,

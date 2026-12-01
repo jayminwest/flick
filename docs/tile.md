@@ -93,6 +93,13 @@ workspace's tree, its floats and the windows tile leaves alone) and `flick tile 
 (every window back on the focused workspace). A direction is also `h`, `j`, `k` or `l`.
 Network peers may only use `ls`.
 
+## Mouse
+
+Drop a tile on another tile to swap them, or on a tile on another screen to put it there,
+before or after that tile by the half you drop it on. Drag a tile's edge to resize it; its
+neighbours give or take the room and keep it. Release the button and the window snaps into
+its tile. A float dropped on another screen joins the workspace shown there.
+
 ## How windows behave
 
 - Focus follows macOS. A click, cmd-Tab or a Dock click on a window of a hidden workspace
@@ -159,6 +166,7 @@ Setup and workspaces
 - [ ] Hyper+arrows move the focused window to the display that way; a float keeps its size, centred.
 - [ ] Close the focused window: focus goes to the window focused before it on this workspace.
 - [ ] Drag a window (and a tab out of its window): nothing re-tiles until mouse-up.
+- [ ] Drop a tile on another: they swap; on a tile on another screen: it goes beside it. Drag a tile's edge: it and its neighbours resize, and the sizes stay.
 - [ ] `[tile.pins]`: a pinned app's new window opens on its workspace.
 - [ ] cmd-Tab and a Dock click to a window on a hidden workspace show that workspace.
 

@@ -117,7 +117,7 @@ screens = ["built-in"]
 "com.spotify.client" = 6
 ```
 
-[Tile](tile.md) has the setup, every key (Hyper+H/J/K/L, 1-8, N, P, Tab, arrows and the Hyper+; prefix), the `flick tile` verbs, what floats, crash recovery and a manual checklist.
+[Tile](tile.md) has the setup, every key (Hyper+H/J/K/L, 1-8, N, P, Tab, arrows and the Hyper+; prefix), the mouse, the `flick tile` verbs, what floats, crash recovery and a manual checklist.
 
 ## Launcher appearance
 
