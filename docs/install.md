@@ -15,15 +15,20 @@ The script builds `~/Applications/Flick.app` and starts it. If the build fails, 
 Window management, the window switcher, and auto-paste need Accessibility permission. macOS asks the first time you use one of them. Turn Flick on in **System Settings → Privacy & Security → Accessibility**.
 
 > [!NOTE]
-> The script signs Flick with your Apple Development certificate when you have one. With that identity, macOS keeps the Accessibility permission across rebuilds. Without one, the script signs ad hoc, and macOS asks again after each rebuild.
+> The script signs Flick with your Developer ID Application certificate when you have one, else with your Apple Development certificate. With one of these, macOS keeps the Accessibility permission across rebuilds. Without one, the script signs ad hoc, and macOS asks again after each rebuild. Set `FLICK_SIGN_IDENTITY` to use another identity. The first build with a different identity asks for each permission again, one time.
 
 ## Prebuilt app
 
-Each [release](https://github.com/jayminwest/flick/releases) has an Apple Silicon build. It is not notarized, so remove the quarantine flag after you unzip it:
+Each [release](https://github.com/jayminwest/flick/releases) has an Apple Silicon build. Unzip it and move it:
+
+```bash
+mv Flick.app ~/Applications/
+```
+
+Releases after 0.0.2 are notarized. 0.0.2 and earlier are not, so remove the quarantine flag first:
 
 ```bash
 xattr -dr com.apple.quarantine Flick.app
-mv Flick.app ~/Applications/
 ```
 
 ## Launch at login
@@ -70,7 +75,7 @@ Details:
 - Compiled output goes to `<checkout>/target/flick-rebuild`, apart from `target/`, so a rebuild does not wait on other cargo commands. It takes about 1 GB; `cargo clean --target-dir target/flick-rebuild` removes it. The exported tree is in `~/Library/Caches/Flick/rebuild`.
 - The log is `~/Library/Logs/Flick/rebuild.log`. The log of the build before it is `rebuild.log.1`.
 - `--source <dir>` builds another checkout or worktree, for example an agent's worktree, to try it before you merge it. The installed app keeps the checkout it had (`[flick] source`, else the one it was built from), so **Flick Version** and **Rebuild Available** still compare against the main checkout, and **Rebuild Available** takes you back to it.
-- Without an Apple Development identity the bundle is signed ad hoc, and macOS asks for Accessibility again after each rebuild.
+- Without a Developer ID Application or Apple Development identity the bundle is signed ad hoc, and macOS asks for Accessibility again after each rebuild.
 
 ## Rebuild settings
 

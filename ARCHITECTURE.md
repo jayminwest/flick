@@ -958,6 +958,15 @@ Protocol: `src/core/control.rs`. Server: `src/control/`. Client: `src/cli/`.
   defaults to the checkout's value; a caller may set it first (an exported tree has no
   `.git`). `src/modules/rebuild/stamp.rs` reads them with `option_env!`; a plain
   `cargo build` has no sha (`dev`). `FLICK_CARGO_ARGS` adds cargo flags.
+- Signing: `bundle.sh` signs with `FLICK_SIGN_IDENTITY`, else the first Developer ID
+  Application identity in the keychain, else the first Apple Development one, else ad hoc.
+  A stable identity keeps the privacy grants across rebuilds. `FLICK_NOTARIZE=1` makes the
+  release artifact and is the only path that uses the network: it needs a Developer ID
+  identity (checked before the build), signs with the hardened runtime, a secure timestamp
+  and `assets/Flick.entitlements` (Automation, microphone), runs `notarytool submit --wait`
+  with keychain profile `FLICK_NOTARY_PROFILE` (default `flick`), staples the ticket and
+  writes `Flick-<version>-<arch>.zip` next to the bundle. Builds without it have no
+  hardened runtime.
 - Install: `scripts/relaunch.sh [--install <Flick.app>] [--wait-pid PID] [--no-restart]`
   is the only installer. It copies to `.Flick.app.new`, runs `codesign --verify`, and swaps
   with two renames; it restores `.Flick.app.old` when `Flick.app` is missing. Restart stops
@@ -997,7 +1006,7 @@ restarts the real Flick, so run it by hand, not from tests or agents:
    and Flick restarts on the new build.
 8. Repeat step 3 under the launchd agent (`launchctl print
    gui/$(id -u)/org.nix-community.home.flick`) and without it. Each time one Flick runs, and
-   with an Apple Development identity, window snap works without an Accessibility prompt.
+   with a stable signing identity, window snap works without an Accessibility prompt.
 9. `flick flick rebuild --source <agent worktree>` installs that worktree's `HEAD`, and
    `flick flick version` reports its sha with `source` still the main checkout; **Rebuild
    Available** offers the main checkout's `HEAD`.

@@ -7,6 +7,15 @@
 # defaults to the value of this checkout; a caller can set it first (an exported tree
 # has no .git). FLICK_CARGO_ARGS adds cargo build flags, e.g. "--locked --offline".
 #
+# Signing identity: FLICK_SIGN_IDENTITY, else the first "Developer ID Application"
+# certificate in the keychain, else the first "Apple Development" one, else ad hoc.
+#
+# FLICK_NOTARIZE=1 makes the release artifact: it needs a Developer ID identity and a
+# notarytool keychain profile (FLICK_NOTARY_PROFILE, default "flick"; make it once with
+# `xcrun notarytool store-credentials flick`). It signs with the hardened runtime, a
+# secure timestamp and assets/Flick.entitlements, sends the app to Apple (network),
+# staples the ticket and writes $CARGO_TARGET_DIR/Flick-<version>-<arch>.zip.
+#
 # Every failure exits non-zero before the bundle exists, so a failed or missing cargo
 # never installs or relaunches anything (flick-d4b3). Keep it bash 3.2 compatible.
 if [ -z "${BASH_VERSION:-}" ]; then exec /bin/bash "$0" "$@"; fi
@@ -40,6 +49,28 @@ FLICK_BUILD_TIME="${FLICK_BUILD_TIME:-$(date -u +%Y-%m-%dT%H:%M:%SZ)}"
 FLICK_BUILD_SOURCE="${FLICK_BUILD_SOURCE:-$(pwd -P)}"
 export FLICK_BUILD_SHA FLICK_BUILD_DIRTY FLICK_BUILD_TIME FLICK_BUILD_SOURCE
 echo "stamp: $FLICK_BUILD_SHA dirty=$FLICK_BUILD_DIRTY $FLICK_BUILD_TIME $FLICK_BUILD_SOURCE"
+
+# A stable identity keeps macOS privacy grants (Accessibility) across rebuilds;
+# ad-hoc signatures change every build, so macOS would ask again each time.
+# Developer ID first: its requirement names the team, so grants also last when the
+# certificate is renewed, and it is the identity releases have.
+# Not ${FLICK_SIGN_IDENTITY:-$(...)}: macOS /bin/bash 3.2 misparses the quotes inside.
+identity="${FLICK_SIGN_IDENTITY:-}"
+if [[ -z "$identity" ]]; then
+  identities="$(security find-identity -v -p codesigning 2>/dev/null || true)"
+  for kind in "Developer ID Application" "Apple Development"; do
+    identity="$(awk -F'"' -v k="$kind: " 'index($2, k) == 1 {print $2; exit}' <<<"$identities")"
+    if [[ -n "$identity" ]]; then break; fi
+  done
+fi
+notarize=false
+if [[ "${FLICK_NOTARIZE:-0}" == 1 ]]; then
+  notarize=true
+  # Checked before the build: Apple notarizes only Developer ID signatures.
+  if [[ -z "$identity" || "$identity" == - || "$identity" == "Apple Development:"* ]]; then
+    die "FLICK_NOTARIZE=1 needs a Developer ID Application certificate in the keychain (found: ${identity:-none})"
+  fi
+fi
 
 target="${CARGO_TARGET_DIR:-target}"
 app="$target/Flick.app"
@@ -80,19 +111,38 @@ cat > "$app/Contents/Info.plist" <<PLIST
 </dict>
 </plist>
 PLIST
-# A stable identity keeps macOS privacy grants (Accessibility) across rebuilds;
-# ad-hoc signatures change every build, so macOS would ask again each time.
-# Not ${FLICK_SIGN_IDENTITY:-$(...)}: macOS /bin/bash 3.2 misparses the quotes inside.
-identity="${FLICK_SIGN_IDENTITY:-}"
-if [[ -z "$identity" ]]; then
-  identity="$({ security find-identity -v -p codesigning 2>/dev/null || true; } | awk -F'"' '/Apple Development/ {print $2; exit}')"
-fi
 if [[ -z "$identity" ]]; then
   identity=-
-  echo "warning: no Apple Development identity; ad-hoc signing (Accessibility resets on rebuild)" >&2
+  echo "warning: no Developer ID Application or Apple Development identity; ad-hoc signing (Accessibility resets on rebuild)" >&2
 fi
-codesign --force --sign "$identity" "$app"
+sign_args=(--force --sign "$identity")
+if $notarize; then
+  # Notarization needs the hardened runtime and a secure timestamp. Under the hardened
+  # runtime, Automation and the microphone need the entitlements in that file.
+  sign_args+=(--options runtime --timestamp --entitlements assets/Flick.entitlements)
+fi
+codesign "${sign_args[@]}" "$app"
 echo "built $app ($bundle_version, signed: $identity)"
+
+if $notarize; then
+  profile="${FLICK_NOTARY_PROFILE:-flick}"
+  zip="$target/Flick-$version-$(uname -m).zip"
+  rm -f "$zip"
+  # ditto, not zip: the code signature survives.
+  ditto -c -k --keepParent "$app" "$zip"
+  if ! xcrun notarytool submit "$zip" --keychain-profile "$profile" --wait; then
+    die "notarytool submit failed (profile \"$profile\": xcrun notarytool store-credentials $profile)"
+  fi
+  # Stapling fails when Apple did not accept the app, whatever submit printed.
+  if ! xcrun stapler staple "$app"; then
+    die "Apple did not notarize $app (xcrun notarytool log <submission id> --keychain-profile $profile)"
+  fi
+  spctl --assess --type execute "$app" || die "Gatekeeper refuses $app after notarization"
+  # Zip again: the first zip has no stapled ticket.
+  rm -f "$zip"
+  ditto -c -k --keepParent "$app" "$zip"
+  echo "notarized $zip"
+fi
 
 if $install; then
   exec scripts/relaunch.sh --install "$app" "$@"

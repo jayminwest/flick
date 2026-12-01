@@ -7,8 +7,8 @@ description: Prepare, cut, and verify a Flick release: tracker audits, version b
 
 Prepare a Flick release, publish it, and verify it shipped. Flick has no release
 workflow: CI (`.github/workflows/ci.yml`) only runs `scripts/check-all.sh`. The
-release is built and published from this Mac, because only this Mac has the signing
-identity `scripts/bundle.sh` uses. A release exists when `gh release view vX.Y.Z`
+release is built and published from this Mac, because only this Mac has the Developer ID
+identity and the notarytool keychain profile `scripts/bundle.sh` uses. A release exists when `gh release view vX.Y.Z`
 shows it as Latest with `Flick-X.Y.Z-arm64.zip` attached, and CI is green on the
 tagged commit.
 
@@ -109,14 +109,16 @@ CI runs this same script. A release must not tag a commit CI will reject.
 Build from the tagged commit with a clean tree, so the stamp is not `-dirty`:
 
 ```bash
-scripts/bundle.sh
+FLICK_NOTARIZE=1 scripts/bundle.sh
 /usr/libexec/PlistBuddy -c 'Print CFBundleVersion' target/Flick.app/Contents/Info.plist
-ditto -c -k --keepParent target/Flick.app target/Flick-X.Y.Z-arm64.zip
 ```
 
-The printed version must be `X.Y.Z+<short sha of the tag>` with no `-dirty`.
-bundle.sh prints the signing identity; if it fell back to ad-hoc (`-`), stop and
-tell the user. Use `ditto`, not `zip`, so the code signature survives.
+bundle.sh signs with the Developer ID identity and the hardened runtime, has Apple
+notarize the app (a few minutes, needs the network), staples the ticket and writes
+`target/Flick-X.Y.Z-arm64.zip`. The printed version must be `X.Y.Z+<short sha of the
+tag>` with no `-dirty`. If bundle.sh fails (no Developer ID certificate, no `flick`
+notarytool profile, Apple rejects the app), stop and tell the user. Never publish a zip
+that is not notarized, and never make the zip by hand: bundle.sh zips after it staples.
 
 ## 10. Push and publish
 
@@ -128,7 +130,8 @@ git push origin vX.Y.Z
 Write the release notes to a temp file: the curated CHANGELOG section, with
 the area leads in bold, followed by the `### Install` block from the previous
 release (`gh release view <last tag> --json body -q .body`), with the version in
-the zip name updated. Then:
+the zip name updated. Remove the `xattr -dr com.apple.quarantine` step from that
+block: a notarized app opens without it. Then:
 
 ```bash
 gh release create vX.Y.Z target/Flick-X.Y.Z-arm64.zip \
