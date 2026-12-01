@@ -233,6 +233,8 @@ impl Tile {
         }
         let at = Instant::now();
         let windows = (self.hooks.snapshot)();
+        // A focus change macOS reported before this key, not yet synced, happened first.
+        self.model.follow(&windows, (self.hooks.front)());
         let before = self.model.clone();
         let done = commands::run(&mut self.model, action, &windows);
         let applied = self.apply(&windows, cx).inspect_err(|_| self.model = before)?;

@@ -747,7 +747,9 @@ writes a commented default (`DEFAULT_CONFIG`).
   built-in floats) and `[tile.keys]` (action slug = hotkey spec, `""` unbinds; defaults are
   Hyper+h/j/k/l, 1-8, n, p, Tab, arrows and `prefix` Hyper+;). The prefix and resize layers
   (`tile-prefix`, `tile-resize`, flick-c2ea, flick-85f1) have fixed keys. Nothing else: no gaps, normalization options or
-  modes. A reload keeps every window's workspace and kind; new pins re-home the screens.
+  modes. A reload re-checks every window's kind (tile or float) and moves the open windows of an
+  app whose `[tile.pins]` workspace changed (a pin removed moves nothing); every other window
+  keeps its workspace, and new screen pins re-home the screens.
 - A module reads its table with `section.get::<Settings>()` into a private type. Give the type
   `#[derive(Default, Deserialize)]` and `#[serde(default)]`. Errors start with `[<id>]: `.
 - `LEGACY` in `src/config.rs` is the only place that knows the old flat keys:

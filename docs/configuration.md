@@ -117,7 +117,7 @@ screens = ["built-in"]
 [[tile.workspaces]]                  # 3: the DELL, else the other of two screens
 screens = ["DELL", "secondary"]
 
-[tile.pins]                          # new windows of these apps open there
+[tile.pins]                          # these apps' windows open there (a reload moves open ones)
 "com.tinyspeck.slackmacgap" = 5
 "com.spotify.client" = 6
 
@@ -145,6 +145,8 @@ Hyper+; is the prefix: press one more key (Caps Lock may stay held), or Esc to c
 The prefix keys are fixed; `[tile.keys] prefix` moves or unbinds Hyper+; itself.
 
 From a shell: `flick tile focus <left|down|up|right>`, `flick tile ws <1-8|next|prev|back>`, `flick tile move-display <dir>`, `flick tile swap|join <dir>`, `flick tile send <1-8>`, `flick tile stack|tiles|zoom|float|close|balance|reset`, `flick tile resize <narrower|wider|taller|shorter>`, `flick tile ls [--json]` (each workspace's tree) and `flick tile restore` (every window back on the focused workspace). Peers may only use `ls`.
+
+Focus follows macOS: cmd-Tab, a Dock click or a click on a window of a hidden workspace shows that workspace.
 
 ## Launcher appearance
 

@@ -500,3 +500,48 @@ fn a_reload_that_floats_an_app_takes_its_windows_out_of_the_tree() {
         assert_eq!(calls(), ["place 1"], "1 takes the whole screen; 2 stays where it is");
     });
 }
+
+#[test]
+fn focusing_a_window_on_a_hidden_workspace_shows_that_workspace() {
+    with_tile(vec![win(1, 0.0)], |t, cx| {
+        t.on_event(Event::Started, cx);
+        run(t, cx, &["ws", "2"]).unwrap();
+        push(win(2, 0.0));
+        changed(t, cx);
+        assert_eq!((ws_of(t, 2), x_of(1)), (Some(2), Some(PARK_X)));
+        calls();
+        // cmd-Tab to window 1's app: macOS focuses the parked window, and workspace 1 shows.
+        WINDOWS.with(|w| w.borrow_mut()[0].focus.focused = true);
+        FRONT.set(Some(41));
+        changed(t, cx);
+        assert_eq!(t.model.workspaces().focused().number(), 1);
+        assert_eq!(calls(), ["drain", "place 1", "hide 2"]);
+        assert_eq!(stored(cx), [2]);
+    });
+}
+
+#[test]
+fn a_reload_that_pins_an_app_elsewhere_moves_its_open_windows() {
+    with_tile(vec![win(1, 0.0), win(2, 0.0)], |t, cx| {
+        t.on_event(Event::Started, cx);
+        t.configure(&table("[tile.pins]\n\"com.example.w2\" = 2")).unwrap();
+        calls();
+        assert!(!t.on_event(Event::Reloaded, cx));
+        assert_eq!(ws_of(t, 2), Some(2));
+        assert_eq!(calls(), ["place 1", "hide 2"]);
+    });
+}
+
+#[test]
+fn a_key_right_after_a_focus_change_acts_after_it() {
+    with_tile(vec![win(1, 0.0), win(2, 0.0)], |t, cx| {
+        t.on_event(Event::Started, cx);
+        // A click focuses 2, and Hyper+2 comes before the sync: the click came first, so the
+        // sync after the key does not switch back to 2's workspace.
+        WINDOWS.with(|w| w.borrow_mut()[1].focus.focused = true);
+        FRONT.set(Some(42));
+        run(t, cx, &["ws", "2"]).unwrap();
+        changed(t, cx);
+        assert_eq!(t.model.workspaces().focused().number(), 2);
+    });
+}
