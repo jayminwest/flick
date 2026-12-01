@@ -99,6 +99,24 @@ fn swap_exchanges_the_focused_tile_with_its_neighbour() {
 }
 
 #[test]
+fn swap_at_the_edge_crosses_to_the_screen_that_way() {
+    let windows = [win(1), win(2)];
+    let mut m = model(&windows);
+    m.focus_window(2);
+    // The DELL's workspace 3 has no tiles: 2 moves there, focus follows.
+    assert_eq!(said(&mut m, Action::Swap(Dir::Right), &windows), "moved 2 to workspace 3");
+    assert_eq!((tiles(&m, 1), tiles(&m, 3)), (vec![1], vec![2]));
+    assert_eq!((m.focused(), m.workspaces().focused()), (Some(2), ws(3)));
+    // Back left: 2 trades places with 1, the window focus would enter there.
+    assert_eq!(said(&mut m, Action::Swap(Dir::Left), &windows), "swapped 2 with 1");
+    assert_eq!((tiles(&m, 1), tiles(&m, 3)), (vec![2], vec![1]));
+    assert_eq!(m.workspaces().workspace_of(1), Some(ws(3)));
+    assert_eq!((m.focused(), m.workspaces().focused()), (Some(2), ws(1)));
+    // No screen that way: nothing.
+    assert_eq!(said(&mut m, Action::Swap(Dir::Down), &windows), "not a tile, or nothing that way");
+}
+
+#[test]
 fn join_nests_the_focused_tile_with_its_neighbour() {
     let windows = [win(1), win(2), win(3)];
     let mut m = model(&windows);

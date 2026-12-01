@@ -131,7 +131,7 @@ Hyper+; is the prefix: press one more key (Caps Lock may stay held), or Esc to c
 
 | Key | Does |
 | --- | --- |
-| H/J/K/L (also with Ctrl) | swap the window with the one that way |
+| H/J/K/L (also with Ctrl) | swap the window with the one that way; at the edge, with the one on the screen that way (or move it there when that workspace is empty) |
 | Shift+H/J/K/L | join it with the window that way in a new split (release Caps Lock first) |
 | 1-8 | send the window to that workspace; focus stays here |
 | S / T | stack (one window over the others) / tiles; again flips the orientation |
