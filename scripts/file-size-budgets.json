@@ -1,5 +1,7 @@
 {
-  "$comment": "check:size (scripts/checks/size.sh). Rust files over `limit` lines need an entry here, and may not grow past it. Lower an entry when its file shrinks; delete it once the file is at or under the limit. Never raise one without a human-reviewed reason.",
-  "limit": 500,
+  "$comment": "check:size (scripts/checks/size.sh, scripts/checks/sloc.rs). Production .rs files count non-blank, non-comment code lines outside inline #[cfg(test)] items (SLOC) against `limit`; no budget entry may exceed `hard_cap`. Test files (**/tests/**, tests.rs, *_tests.rs, src/characterization/**) count raw lines against `test_limit`. A file over its default needs a `{ \"limit\": N, \"reason\": \"...\" }` entry in `budgets` (human-reviewed only; agents never add entries). Lower an entry when its file shrinks; delete it once the file is within the default. Stale entries fail.",
+  "limit": 450,
+  "hard_cap": 750,
+  "test_limit": 1000,
   "budgets": {}
 }

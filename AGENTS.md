@@ -23,17 +23,22 @@ nothing on screen. Recipe: `docs/drive.md`. Ask for a hand check only of what
 ## Quality gates
 
 `scripts/check-all.sh` runs every gate in order: lint (rustfmt + clippy), check:layers,
-check:agents, check:deps, check:size, check:debt, check:privacy, check:binary-size,
-check:coverage (the tests), check:ci-parity. CI and the pre-commit hook run only this script. Warnings fail.
+check:agents, check:deps, check:size, check:debt, check:privacy, check:coverage (the tests),
+check:ci-parity. CI and the pre-commit hook run only this script. Warnings fail.
 
 - `scripts/check-all.sh --bail` stops at the first failure; `CHECK_ALL_VERBOSE=1` streams output.
 - Re-run one gate: `scripts/checks/lint.sh`, `scripts/checks/layers.sh`, and so on.
 - One-time setup: `scripts/setup.sh` (points `core.hooksPath` at `scripts/hooks`, lists missing tools).
 - Lints: `Cargo.toml` `[lints]`, `clippy.toml`, `rustfmt.toml`. Mark an accepted violation with
   `#[expect(lint, reason = "...")]`, never a bare `allow`.
+- Sizes (`check:size`, counted by `scripts/checks/sloc.rs`): production files within 450 SLOC
+  (non-blank, non-comment lines outside `#[cfg(test)]`; no budget entry above 750), test files
+  (`**/tests.rs`, `**/tests/`, `src/characterization/`) within 1000 lines, functions within 80 lines
+  and cognitive complexity 15. Over the limit: extract a cohesive module, not a shallow
+  helpers/utils split. Agents never add entries to `scripts/file-size-budgets.json`; the owner does.
 - Budgets only tighten: `scripts/file-size-budgets.json`, `scripts/coverage-budgets.json`,
-  `scripts/binary-size-budget.json`, `scripts/debt-allowlist.json`. Layer rules and their
-  allow entries: `scripts/layer-rules.toml`. The scripts never edit these files.
+  `scripts/debt-allowlist.json`. Layer rules and their allow entries:
+  `scripts/layer-rules.toml`. The scripts never edit these files.
 - TODO/FIXME/HACK/XXX must cite a seed (`flick-xxxx`), an issue (`#N`) or a URL.
 - Public repo: never write real tailnet names (`tail<hex>.ts.net`), Tailscale IPs, personal machine names,
   ssh users or home paths into code, docs, tests, seeds or mulch. Use placeholders

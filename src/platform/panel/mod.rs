@@ -13,7 +13,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, ProtocolObject, Sel};
-use objc2::{MainThreadOnly, define_class, msg_send, sel};
+use objc2::{MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
 use objc2_app_kit::{
     NSBackingStoreType, NSBitmapImageFileType, NSColor, NSControl, NSControlTextEditingDelegate,
     NSEvent, NSEventModifierFlags, NSEventType, NSFocusRingType, NSFont, NSFontWeightMedium,
@@ -262,12 +262,8 @@ fn with_ui<R>(f: impl FnOnce(&Ui) -> R) -> Option<R> {
     UI.with(|ui| ui.get().map(f))
 }
 
-pub fn init(handlers: Handlers) {
-    HANDLERS.set(Some(handlers));
-    let mtm = super::mtm();
-    // SAFETY: `init` is NSObject's designated initializer and returns a +1 object.
-    let delegate: Retained<Delegate> = unsafe { msg_send![Delegate::alloc(mtm), init] };
-    let rect = NSRect::new(NSPoint::ZERO, NSSize::new(W, H));
+/// The launcher's window: a borderless floating panel on every Space, never released on close.
+fn make_panel(mtm: MainThreadMarker, rect: NSRect, delegate: &Delegate) -> Retained<Panel> {
     let style = NSWindowStyleMask::Borderless | NSWindowStyleMask::NonactivatingPanel;
     // SAFETY: NSPanel's designated initializer, with argument types matching its signature.
     let panel: Retained<Panel> = unsafe {
@@ -285,7 +281,17 @@ pub fn init(handlers: Handlers) {
     panel.setHidesOnDeactivate(false);
     // SAFETY: `Ui` holds the panel for the life of the process, so close never frees it early.
     unsafe { panel.setReleasedWhenClosed(false) };
-    panel.setDelegate(Some(ProtocolObject::from_ref(&*delegate)));
+    panel.setDelegate(Some(ProtocolObject::from_ref(delegate)));
+    panel
+}
+
+pub fn init(handlers: Handlers) {
+    HANDLERS.set(Some(handlers));
+    let mtm = super::mtm();
+    // SAFETY: `init` is NSObject's designated initializer and returns a +1 object.
+    let delegate: Retained<Delegate> = unsafe { msg_send![Delegate::alloc(mtm), init] };
+    let rect = NSRect::new(NSPoint::ZERO, NSSize::new(W, H));
+    let panel = make_panel(mtm, rect, &delegate);
 
     // The blur is a sibling under the content, not its parent, so `set_opacity` fades the
     // backdrop while the text stays fully opaque.

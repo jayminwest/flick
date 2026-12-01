@@ -1,38 +1,43 @@
 #!/usr/bin/env bash
-# Gate check:size: file-size ratchet for src/**/*.rs and tests/**/*.rs.
-# Limit and per-file budgets live in scripts/file-size-budgets.json.
+# Gate check:size: file-size ratchet for src/**/*.rs and tests/**/*.rs. Production files
+# count SLOC (non-blank, non-comment lines outside inline #[cfg(test)] items); test files
+# count raw lines. Limits and per-file budgets live in scripts/file-size-budgets.json.
+# The counting and the verdict are scripts/checks/sloc.rs, built here with plain rustc;
+# its unit tests run whenever it is rebuilt.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
 BUDGETS=scripts/file-size-budgets.json
-limit=$(jq -r '.limit' "$BUDGETS")
-budgets=$(jq -r '.budgets | to_entries[] | "\(.key) \(.value)"' "$BUDGETS")
-budget_for() { echo "$budgets" | awk -v f="$1" '$1 == f { print $2 }'; }
+SRC=scripts/checks/sloc.rs
+out="${CARGO_TARGET_DIR:-target}/checks"
+bin="$out/sloc"
 
-fail=0
-files=$(find src tests -name '*.rs' -type f 2>/dev/null | sort || true)
-for f in $files; do
-  lines=$(wc -l <"$f" | tr -d ' ')
-  [ "$lines" -gt "$limit" ] || continue
-  budget=$(budget_for "$f")
-  if [ -z "$budget" ]; then
-    echo "error: $f has $lines lines, over the $limit-line limit; split it (no budget entry)"
-    fail=1
-  elif [ "$lines" -gt "$budget" ]; then
-    echo "error: $f has $lines lines, over its budget of $budget; split it"
-    fail=1
-  elif [ "$lines" -lt "$budget" ]; then
-    echo "note: $f shrank to $lines lines; lower its budget in $BUDGETS"
-  fi
-done
+invalid=$(jq -r '
+  def posint: type == "number" and . > 0 and . == floor;
+  (["limit", "hard_cap", "test_limit"][] as $k
+    | select(.[$k] | posint | not) | "`\($k)` must be a positive integer"),
+  (select((.limit | posint) and (.hard_cap | posint) and .hard_cap < .limit)
+    | "`hard_cap` (\(.hard_cap)) must be >= `limit` (\(.limit))"),
+  (if (.budgets | type) != "object" then "`budgets` must be an object"
+   else .budgets | to_entries[]
+     | if (.value | type) != "object" or (.value.limit | posint | not)
+       then "`\(.key)` needs a positive integer `limit`"
+       elif (.value.reason | type) != "string" or (.value.reason | test("^\\s*$"))
+       then "`\(.key)` needs a non-empty `reason`"
+       else empty end
+   end)' "$BUDGETS")
+if [ -n "$invalid" ]; then
+  echo "$invalid" | sed "s|^|error: $BUDGETS: |"
+  exit 1
+fi
 
-while read -r f budget; do
-  [ -n "$f" ] || continue
-  if [ ! -f "$f" ] || [ "$(wc -l <"$f" | tr -d ' ')" -le "$limit" ]; then
-    echo "error: stale budget entry $f in $BUDGETS (file gone or within the limit); delete it"
-    fail=1
-  fi
-done <<<"$budgets"
+mkdir -p "$out"
+if [ ! -x "$bin" ] || [ "$SRC" -nt "$bin" ]; then
+  rustc --edition 2024 -D warnings --test "$SRC" -o "$bin-test"
+  "$bin-test" --quiet >"$out/sloc-test.log" 2>&1 || { cat "$out/sloc-test.log"; exit 1; }
+  rustc --edition 2024 -D warnings -O "$SRC" -o "$bin"
+fi
 
-[ $fail = 0 ] && echo "check:size: $(echo "$files" | wc -w | tr -d ' ') files within budget"
-exit $fail
+jq -r '"limit\t\(.limit)", "hard_cap\t\(.hard_cap)", "test_limit\t\(.test_limit)",
+  (.budgets | to_entries[] | "budget\t\(.key)\t\(.value.limit)")' "$BUDGETS" >"$out/sloc-config"
+find src tests -name '*.rs' -type f 2>/dev/null | sort | "$bin" "$out/sloc-config"
