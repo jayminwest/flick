@@ -266,6 +266,8 @@ impl Tile {
         f: impl FnOnce(&mut Model, &[WinInfo]) -> commands::Done,
     ) -> Result<(commands::Done, Applied), String> {
         let windows = (self.hooks.snapshot)();
+        // A focus change macOS reported before this key, not yet synced, happened first.
+        self.model.follow(&windows, (self.hooks.front)());
         let before = self.model.clone();
         let done = f(&mut self.model, &windows);
         let applied = self.apply(&windows, cx).inspect_err(|_| self.model = before)?;

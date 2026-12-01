@@ -71,6 +71,9 @@ a listener, a worker thread) takes it down in `Drop`. Guard that with the module
 up" state, so a never-started instance does nothing. Modules with a `Drop`: `activity`,
 `kota`, `keys`, `remote`, `herdr`, `llm`, `tile` (puts every parked window back, then
 `winman::stop`).
+Quit never drops a module: the controller's state lives until the process ends
+(flick-cab08d), so anything a module must undo when Flick quits (menu, `quit`, SIGTERM) goes
+in an `app::on_terminate` hook, as `tile`, `keys` and `activity` do.
 State in the store (e.g. `activity`'s recording flag) stays for a module enabled again.
 
 `Cx` gives a module `query` (the search field text; `""` for events, hotkeys and commands),
@@ -748,7 +751,9 @@ writes a commented default (`DEFAULT_CONFIG`).
   Hyper+h/j/k/l, 1-8, n, p, Tab, arrows, `prefix` Hyper+;, `show-keys` Hyper+/ and
   `show-windows` Hyper+W, which toggle tile's views `keys` and `windows`, flick-afb8). The prefix and resize layers
   (`tile-prefix`, `tile-resize`, flick-c2ea, flick-85f1) have fixed keys. Nothing else: no gaps, normalization options or
-  modes. A reload keeps every window's workspace and kind; new pins re-home the screens.
+  modes. A reload re-checks every window's kind (tile or float) and moves the open windows of an
+  app whose `[tile.pins]` workspace changed (a pin removed moves nothing); every other window
+  keeps its workspace, and new screen pins re-home the screens.
 - A module reads its table with `section.get::<Settings>()` into a private type. Give the type
   `#[derive(Default, Deserialize)]` and `#[serde(default)]`. Errors start with `[<id>]: `.
 - `LEGACY` in `src/config.rs` is the only place that knows the old flat keys:

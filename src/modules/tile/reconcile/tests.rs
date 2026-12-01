@@ -15,15 +15,20 @@ fn ws(n: usize) -> Ws {
     Ws::new(n).unwrap()
 }
 
-/// 1-2 on the laptop, 3-4 on the DELL; Slack on 5.
-fn model() -> Model {
+/// 1-2 on the laptop, 3-4 on the DELL.
+fn screen_pins() -> [Vec<Match>; COUNT] {
     let mut pins: [Vec<Match>; COUNT] = Default::default();
     pins[0] = vec![Match::BuiltIn];
     pins[1] = vec![Match::BuiltIn];
     pins[2] = vec![Match::parse("DELL")];
     pins[3] = vec![Match::parse("DELL")];
+    pins
+}
+
+/// `screen_pins`; Slack on 5.
+fn model() -> Model {
     let rules = Rules::new(vec![("com.tinyspeck.slackmacgap".into(), ws(5))], vec![]);
-    Model::new(pins, rules)
+    Model::new(screen_pins(), rules)
 }
 
 fn win(id: WinId, pid: i32) -> WinInfo {
@@ -178,7 +183,7 @@ fn focus_follows_changes_macos_reports() {
     m.update(world(&windows, Some(99)));
     assert_eq!(m.focused(), Some(3));
     // A window on another visible workspace focuses that workspace; one on a hidden
-    // workspace changes nothing.
+    // workspace shows that workspace (cmd-Tab to it).
     m.switch(Go::To(ws(3)));
     windows.push(focused(win(4, 40)));
     m.update(world(&windows, Some(40)));
@@ -186,9 +191,33 @@ fn focus_follows_changes_macos_reports() {
     m.update(world(&windows, Some(10)));
     assert_eq!((m.focused(), m.workspaces().focused()), (Some(1), ws(1)));
     m.switch(Go::To(ws(2)));
+    assert_eq!(m.workspaces().screen_of(ws(1)), None);
     m.update(world(&windows, Some(30)));
-    assert_eq!((m.focused(), m.workspaces().focused()), (None, ws(2)));
+    assert_eq!((m.focused(), m.workspaces().focused()), (Some(3), ws(1)));
+    assert_eq!(m.workspaces().shown_on(0), Some(ws(1)));
     m.focus_window(99);
+}
+
+#[test]
+fn macos_picking_a_hidden_window_after_a_close_does_not_switch() {
+    let mut m = model();
+    let mut windows = vec![win(1, 10), win(2, 10)];
+    m.update(world(&windows, None));
+    m.switch(Go::To(ws(2)));
+    windows.push(focused(win(3, 10)));
+    m.update(world(&windows, Some(10)));
+    assert_eq!((m.focused(), m.workspaces().focused()), (Some(3), ws(2)));
+    // 3 closes and its app focuses its window 1, on the hidden workspace 1: tile stays.
+    windows.pop();
+    windows[0] = focused(win(1, 10));
+    assert_eq!(m.remove(3), None);
+    m.update(world(&windows, Some(10)));
+    assert_eq!((m.focused(), m.workspaces().focused()), (None, ws(2)));
+    // A later change does switch (cmd-Tab or a click in the app's Window menu).
+    windows[0] = win(1, 10);
+    windows[1] = focused(win(2, 10));
+    m.update(world(&windows, Some(10)));
+    assert_eq!((m.focused(), m.workspaces().focused()), (Some(2), ws(1)));
 }
 
 #[test]
@@ -409,4 +438,36 @@ fn a_reload_rechecks_every_windows_kind() {
     m.update(world(&[popup[0].clone(), win(2, 20)], None));
     assert_eq!((m.kind(1), m.kind(2)), (Some(Kind::Tile), Some(Kind::Tile)));
     assert_eq!(tiles(&m, 1), [1, 2]);
+}
+
+#[test]
+fn a_reload_moves_the_windows_of_an_app_whose_pin_changed() {
+    let mut m = model();
+    let dialog = |id, pid| WinInfo { subrole: Some("AXDialog".into()), ..win(id, pid) };
+    let windows = [win(1, 10), win(2, 20), win(3, 20), dialog(4, 30), dialog(5, 40)];
+    m.update(world(&windows, None));
+    let pins = |p: &[(&str, usize)]| Rules::new(p.iter().map(|(b, n)| ((*b).to_string(), ws(*n))).collect(), vec![]);
+    // App 20 now opens on 3 (the DELL), app 30 on 2 (hidden), app 40 on 3: the float sent to
+    // a hidden workspace keeps its frame, the one sent to the DELL is centred there.
+    let p = [("com.example.p20", 3), ("com.example.p30", 2), ("com.example.p40", 3)];
+    m.configure(screen_pins(), pins(&p));
+    m.update(world(&windows, None));
+    assert_eq!((tiles(&m, 1), tiles(&m, 3)), (vec![1], vec![2, 3]));
+    assert_eq!(m.workspaces().workspace_of(4), Some(ws(2)));
+    let moves = m.moves(&windows, &BTreeSet::new());
+    assert_eq!(moves.hide, [4]);
+    let floats: Vec<_> = moves.place.iter().filter(|(w, _)| *w > 3).collect();
+    assert_eq!(floats, [&(5, Rect { x: 1850.0, y: 400.0, w: 300.0, h: 200.0 })]);
+    // Unchanged pins move nothing: 2 moved by hand stays. A pin that goes away moves nothing.
+    m.focus_window(2);
+    m.move_display(Dir::Left, &windows);
+    m.configure(screen_pins(), pins(&[("com.example.p20", 3)]));
+    m.update(world(&windows, None));
+    assert_eq!((tiles(&m, 1), tiles(&m, 3)), (vec![1, 2], vec![3]));
+    assert_eq!(m.workspaces().workspace_of(4), Some(ws(2)));
+    // Two reloads before a sync: the pin that holds at the sync wins; one undone moves nothing.
+    m.configure(screen_pins(), pins(&[("com.example.p10", 4), ("com.example.p20", 1)]));
+    m.configure(screen_pins(), pins(&[("com.example.p10", 4), ("com.example.p20", 3)]));
+    m.update(world(&windows, None));
+    assert_eq!((tiles(&m, 1), tiles(&m, 4)), (vec![2], vec![1]));
 }
