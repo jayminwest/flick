@@ -198,7 +198,8 @@ impl Tile {
     /// Make the screen match the model: rows of windows to park first (an error parks
     /// nothing and moves nothing), then bring back and place, then park.
     fn apply(&mut self, windows: &[WinInfo], cx: &mut Cx) -> Result<Applied, String> {
-        let moves = self.model.moves(windows, &self.parking.ids());        let rows: Vec<Parked> = moves
+        let moves = self.model.moves(windows, &self.parking.ids());
+        let rows: Vec<Parked> = moves
             .hide
             .iter()
             .filter_map(|id| windows.iter().find(|w| w.id == *id))

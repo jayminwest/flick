@@ -315,7 +315,9 @@ fn a_parked_window_the_snapshot_loses_keeps_its_row_until_it_is_gone() {
         assert_eq!(calls(), ["drain"]);
         assert_eq!(stored(cx), [1, 2, 3]);
         // 1 comes back still parked: it stays on workspace 1, parked, with its row.
-        set_windows(vec![win(1, PARK_X), win(3, PARK_X)]);        changed(t, cx);        assert_eq!(calls(), ["drain"]);
+        set_windows(vec![win(1, PARK_X), win(3, PARK_X)]);
+        changed(t, cx);
+        assert_eq!(calls(), ["drain"]);
         assert_eq!((x_of(1), ws_of(t, 1), ws_of(t, 2)), (Some(PARK_X), Some(1), Some(1)));
         assert_eq!(stored(cx), [1, 2, 3]);
         // Workspace 1 shows 1 and 3, laid out without a hole for 2, which, still unreported,
