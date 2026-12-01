@@ -62,6 +62,11 @@ pub struct WinInfo {
     pub fullscreen: bool,
     /// The green full-screen button, as resizable document windows have.
     pub fullscreen_button: Button,
+    pub close_button: Button,
+    pub minimize_button: Button,
+    /// `AXIdentifier`, set by some apps on special windows (Ghostty's quick terminal, Xcode's
+    /// Open Quickly). None when the window has none.
+    pub identifier: Option<String>,
     /// The window has any title-bar button (close, minimize, zoom or full screen).
     pub title_buttons: bool,
     /// The window is its app's focused or main window.
