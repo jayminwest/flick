@@ -284,7 +284,8 @@ Sources:
   waits, coalesced per kind, is killed and waits again when a user's call is queued, and
   posts only when it failed or warned), `tile` (winman's `on_change` after each drain, and
   each `winman::hide` batch once every app applied it; the module then drains winman and
-  reads its whole snapshot, the screens, the frontmost app and the mouse button, and
+  reads its whole snapshot, the screens, the frontmost app, the mouse button and, for a new
+  window, whether its app is regular (`rules::Facts::accessory`, flick-ee6687), and
   reconciles; `DisplaysChanged` reconciles too).
 - `TaskChanged { task }` is the one link between `task` and `activity`, which never read
   each other's tables. Producer: the `task` module (`src/modules/tasks/`), with

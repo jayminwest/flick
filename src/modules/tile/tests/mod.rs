@@ -83,7 +83,11 @@ const FAKE: Hooks = Hooks {
     front: || FRONT.get(),
     mouse_down: || MOUSE.get(),
     focus: |id| call(format!("focus {id}")),
+    regular: |pid| pid != ACCESSORY,
 };
+
+/// The pid of an app without a Dock icon.
+const ACCESSORY: i32 = 66;
 
 fn screen(id: u32, area: Rect) -> Screen {
     Screen { id, name: format!("Display {id}"), built_in: id == 1, area }

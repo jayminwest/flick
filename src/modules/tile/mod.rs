@@ -154,6 +154,7 @@ impl Tile {
             front: (self.hooks.front)(),
             mouse_down: (self.hooks.mouse_down)(),
             screens: (self.hooks.screens)(),
+            regular: self.hooks.regular,
         }
     }
 

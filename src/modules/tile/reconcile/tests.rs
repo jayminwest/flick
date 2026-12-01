@@ -51,7 +51,21 @@ fn focused(mut w: WinInfo) -> WinInfo {
 }
 
 fn world(windows: &[WinInfo], front: Option<i32>) -> World<'_> {
-    World { windows, front, mouse_down: false, screens: screens() }
+    World { windows, front, mouse_down: false, screens: screens(), regular: |pid| pid != ACCESSORY }
+}
+
+/// The pid of an app without a Dock icon.
+const ACCESSORY: i32 = 66;
+
+#[test]
+fn an_accessory_apps_window_without_a_close_button_is_a_popup() {
+    let mut m = model();
+    let panel = WinInfo { close_button: Button::Missing, ..win(1, ACCESSORY) };
+    let regular = WinInfo { close_button: Button::Missing, ..win(2, 7) };
+    let windows = [panel, regular];
+    m.update(world(&windows, None));
+    assert_eq!(m.kind(1), None);
+    assert_eq!(tiles(&m, 1), [2]);
 }
 
 fn tiles(m: &Model, n: usize) -> Vec<WinId> {

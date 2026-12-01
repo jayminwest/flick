@@ -36,6 +36,8 @@ pub struct World<'a> {
     pub mouse_down: bool,
     /// The screens, main first.
     pub screens: Vec<Screen>,
+    /// App `pid` is a regular (Dock) app; otherwise its windows are an accessory app's.
+    pub regular: fn(i32) -> bool,
 }
 
 /// What makes the screen match the model: bring `show` back from its corner (a tile to its
@@ -149,7 +151,7 @@ impl Model {
                 Some(Kind::Tile) => self.retile(w),
                 Some(_) => {}
                 None if world.mouse_down || self.popups.contains(&w.id) => {}
-                None => self.add(w),
+                None => self.add(w, !(world.regular)(w.app.pid)),
             }
         }
         let native = world.front.and_then(|pid| {
@@ -163,8 +165,8 @@ impl Model {
         }
     }
 
-    fn add(&mut self, w: &WinInfo) {
-        let kind = self.rules.kind(&facts(w));
+    fn add(&mut self, w: &WinInfo, accessory: bool) {
+        let kind = self.rules.kind(&facts(w, accessory));
         if kind == Kind::Popup {
             self.popups.insert(w.id);
             return;
@@ -335,10 +337,10 @@ fn laid_out(w: &WinInfo) -> bool {
     !w.minimized && !w.fullscreen && !w.app.hidden
 }
 
-fn facts(w: &WinInfo) -> Facts<'_> {
+fn facts(w: &WinInfo, accessory: bool) -> Facts<'_> {
     Facts {
         bundle: w.app.bundle_id.as_deref().unwrap_or_default(),
-        accessory: false,
+        accessory,
         subrole: w.subrole.as_deref().unwrap_or_default(),
         identifier: w.identifier.as_deref().unwrap_or_default(),
         title: &w.title,
