@@ -5,8 +5,8 @@
 //!   pinned workspace, else the focused one, as a float or a tile in that workspace's tree.
 //!   A new window is not taken while the left mouse button is down (a tab being dragged out
 //!   of its window, `AeroSpace` `MacApp.swift`); the next sync takes it.
-//! - A tile leaves its tree while it is minimized, full screen or its app hidden, and goes
-//!   back to the same place when it returns (`cache`).
+//! - A tile leaves its tree while it is minimized, full screen, its app hidden or winman does
+//!   not report it (flick-8f117e), and goes back to the same place when it returns (`cache`).
 //!   A window that closes and comes back with the same id (a screen lock) returns to its
 //!   workspace and place.
 //! - Focus comes from macOS (`AeroSpace` `focusCache.swift`): only a change of the window
@@ -172,6 +172,7 @@ impl Model {
         for w in out {
             self.retile(w);
         }
+        self.leave_absent(world.windows);
         self.cache.order(&mut back, |w| w.id);
         for w in back {
             self.retile(w);
@@ -215,6 +216,18 @@ impl Model {
             self.cache.leave(tree, ws, w.id);
         } else if !tree.contains(w.id) {
             self.cache.rejoin(tree, ws, w.id);
+        }
+    }
+
+    /// Tiles winman does not report leave their trees, so their workspaces show no hole
+    /// (flick-8f117e); they rejoin when it reports them again.
+    fn leave_absent(&mut self, windows: &[WinInfo]) {
+        let reported = |w: &WinId| windows.iter().any(|i| i.id == *w);
+        let tiles = self.kinds.iter().filter(|(w, k)| **k == Kind::Tile && !reported(w));
+        for w in tiles.map(|(w, _)| *w).collect::<Vec<_>>() {
+            if let Some(ws) = self.ws.workspace_of(w) {
+                self.cache.leave(&mut self.trees[ws.number() - 1], ws, w);
+            }
         }
     }
 

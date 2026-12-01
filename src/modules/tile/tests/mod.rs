@@ -306,14 +306,16 @@ fn a_parked_window_the_snapshot_loses_keeps_its_row_until_it_is_gone() {
         set_windows(vec![win(1, PARK_X), win(3, PARK_X)]);        changed(t, cx);        assert_eq!(calls(), ["drain"]);
         assert_eq!((x_of(1), ws_of(t, 1), ws_of(t, 2)), (Some(PARK_X), Some(1), Some(1)));
         assert_eq!(stored(cx), [1, 2, 3]);
-        // Workspace 1 shows 1 and 3, laid out; 2, still unreported, keeps its row.
+        // Workspace 1 shows 1 and 3, laid out without a hole for 2, which, still unreported,
+        // keeps its row (flick-8f117e).
         assert_eq!(run(t, cx, &["ws", "1"]).unwrap(), "workspace 1: 2 shown, 0 hidden");
         assert_eq!(calls()[0], "place 1,3");
+        assert_eq!((x_of(1), x_of(3)), (Some(0.0), Some(500.0)));
         assert_eq!(stored(cx), [2]);
-        // 2 closes while unreported: its row and its tile go.
+        // 2 closes while unreported: its row and its workspace go; the layout stays.
         GONE.with(|g| g.borrow_mut().insert(2));
         changed(t, cx);
-        assert_eq!(calls(), ["drain", "place 1,3"]);
+        assert_eq!(calls(), ["drain"]);
         assert_eq!((stored(cx), ws_of(t, 2)), (vec![], None));
     });
 }

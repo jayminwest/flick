@@ -151,9 +151,10 @@ fn an_apps_windows_go_back_to_their_places_when_it_is_unhidden() {
     windows[2].app.hidden = false;
     m.update(world(&windows, None));
     assert_eq!(tiles(&m, 1), [1, 2, 3, 4]);
-    // Full screen and back.
+    // Full screen and back, and a window winman loses for a while.
     windows[0].fullscreen = true;
     m.update(world(&windows, None));
+    m.update(world(&windows[1..], None));
     assert_eq!(tiles(&m, 1), [2, 3, 4]);
     windows[0].fullscreen = false;
     m.update(world(&windows, None));
