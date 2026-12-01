@@ -21,6 +21,9 @@
 //! tree/TilingContainer.swift.
 
 mod ops;
+mod slot;
+
+pub use slot::Slot;
 
 use super::WinId;
 use super::nav;

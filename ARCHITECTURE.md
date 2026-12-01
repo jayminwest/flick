@@ -286,7 +286,10 @@ Sources:
   each `winman::hide` batch once every app applied it; the module then drains winman and
   reads its whole snapshot, the screens, the frontmost app, the mouse button and, for a new
   window, whether its app is regular (`rules::Facts::accessory`, flick-ee6687), and
-  reconciles; `DisplaysChanged` reconciles too).
+  reconciles; `DisplaysChanged` reconciles too and parks the parked windows again at their
+  screens' corners now; `Locked`/`Sleep` hold the windows AX loses until 10 s after
+  `Unlocked`/`Wake`, which reconcile, so they go back to their workspaces and tree places,
+  flick-6e88).
 - `TaskChanged { task }` is the one link between `task` and `activity`, which never read
   each other's tables. Producer: the `task` module (`src/modules/tasks/`), with
   `events::post` on every start, switch and stop (launcher or CLI), at `Started` when a
