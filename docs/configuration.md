@@ -148,6 +148,8 @@ Hyper+/ (`show-keys`) shows **Tile Keys**, a cheatsheet of every key above as bo
 
 From a shell: `flick tile focus <left|down|up|right>`, `flick tile ws <1-8|next|prev|back>`, `flick tile move-display <dir>`, `flick tile swap|join <dir>`, `flick tile send <1-8>`, `flick tile stack|tiles|zoom|float|close|balance|reset`, `flick tile resize <narrower|wider|taller|shorter>`, `flick tile ls [--json]` (each workspace's tree) and `flick tile restore` (every window back on the focused workspace). Peers may only use `ls`.
 
+With the mouse: drop a tile on another tile to swap them, or on a tile on another screen to put it there, before or after that tile by the half you drop it on. Drag a tile's edge to resize it; its neighbours give or take the room and keep it. Release the button and the window snaps into its tile. A float dropped on another screen joins the workspace shown there.
+
 Focus follows macOS: cmd-Tab, a Dock click or a click on a window of a hidden workspace shows that workspace.
 
 ## Launcher appearance

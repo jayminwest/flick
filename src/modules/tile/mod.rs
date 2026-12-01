@@ -8,8 +8,10 @@
 //! from macOS) and says which windows to place, bring back and park. Hotkeys, the prefix and
 //! resize layers, and verbs (`keys`) run actions (`commands`): focus the window that way
 //! (`nav`), switch workspaces, move a window to another display, and the prefix commands on
-//! the focused window. `tile ls` shows the trees (`ls`). Hyper+/ and Hyper+W show the key
-//! cheatsheet (`sheet`) and the windows by workspace (`views`).
+//! the focused window. `tile ls` shows the trees (`ls`). A mouse drag of the focused window
+//! swaps, moves or resizes tiles (`reconcile::mouse`), from winman's drained changes.
+//! Hyper+/ and Hyper+W show the key cheatsheet (`sheet`) and the windows by workspace
+//! (`views`).
 //!
 //! Hiding parks a window 1 px inside a screen corner (`platform::winman::hide`). Crash
 //! safety: a window's row goes into `tile_hidden` (`store`) before it is parked and leaves
@@ -53,7 +55,7 @@ use crate::core::store::Store;
 use crate::core::layer::Layer;
 use crate::core::{Binding, Cx, Event, Item, ItemId, ListView, Module, Outcome, unknown_verb};
 use crate::platform::Rect;
-use crate::platform::winman::WinInfo;
+use crate::platform::winman::{Change, WinInfo};
 use crate::platform::winman::hide::Batch;
 use keys::Action;
 use park::Parking;
@@ -159,7 +161,7 @@ impl Tile {
             self.log("needs Accessibility permission; windows stay where they are");
             return;
         }
-        self.sync(cx);
+        self.sync(cx, &[]);
     }
 
     fn world<'a>(&self, windows: &'a [WinInfo]) -> World<'a> {
@@ -173,18 +175,21 @@ impl Tile {
     }
 
     /// Catch up with winman's windows: forget closed ones, put back leftover and stray ones,
-    /// take in new ones and focus, then make the screen match.
-    fn sync(&mut self, cx: &mut Cx) {
+    /// take in new ones and focus, follow a mouse drag through `changes`, then make the screen
+    /// match.
+    fn sync(&mut self, cx: &mut Cx, changes: &[Change]) {
         let windows = (self.hooks.snapshot)();
         let up = self.parking.catch_up(&windows, self.hooks.exists, self.hooks.stray);
-        let live = |id| windows.iter().any(|w| w.id == id);
-        let gone = self.suspend.forget(up.gone, live, Instant::now());
         let fresh: Vec<&WinInfo> = windows.iter().filter(|w| up.fresh.contains(&w.id)).collect();
+        // A tab swap is taken over at once, also while lock or sleep holds the windows that left.
+        let gone = self.model.take_over_tabs(&up.gone, &fresh, self.hooks.regular);
+        let live = |id| windows.iter().any(|w| w.id == id);
         let mut focus = None;
-        for id in self.model.take_over_tabs(&gone, &fresh, self.hooks.regular) {
+        for id in self.suspend.forget(gone, live, Instant::now()) {
             focus = self.model.remove(id).or(focus);
         }
         self.model.update(self.world(&windows));
+        self.model.follow_mouse(changes, &windows, &self.parking.ids(), (self.hooks.cursor)());
         if !up.moves.is_empty() {
             (self.hooks.place)(&up.moves);
         }
@@ -217,7 +222,7 @@ impl Tile {
         for &id in &moves.show {
             let row = self.parking.unpark(id);
             if let Some(r) = row.filter(|_| !place.iter().any(|(p, _)| *p == id)) {
-                place.push((id, r.frame));
+                place.push((id, self.model.back_frame(id, r.frame)));
             }
         }
         cx.store.parked_delete(&moves.show);
@@ -361,26 +366,26 @@ impl Module for Tile {
             Event::Started => self.start(cx),
             // The windows view shows what changed.
             Event::ModuleChanged { module: ID } if self.running => {
-                (self.hooks.drain)();
-                self.sync(cx);
+                let changes = (self.hooks.drain)();
+                self.sync(cx, &changes);
                 return true;
             }
             Event::DisplaysChanged if self.running => {
                 // Parked windows go to their screen's corner as it is now.
                 let before = self.parking.ids();
-                self.sync(cx);
+                self.sync(cx, &[]);
                 let again = self.parking.again(&before, &(self.hooks.snapshot)());
                 if !again.is_empty() {
                     (self.hooks.hide)(&again);
                 }
             }
             // After a reload `configure` ran: windows whose kind the new rules change move now.
-            Event::Reloaded if self.running => self.sync(cx),
+            Event::Reloaded if self.running => self.sync(cx, &[]),
             // An unlock or a wake catches up.
             e @ (Event::Locked | Event::Unlocked | Event::Sleep | Event::Wake)
                 if self.suspend.follow(&e, Instant::now()) && self.running =>
             {
-                self.sync(cx);
+                self.sync(cx, &[]);
             }
             _ => {}
         }
