@@ -108,7 +108,7 @@ home-manager can link config.toml and the overlay into the read-only Nix store. 
 
 ```toml
 [tile]
-float = ["com.apple.calculator"]     # also float these apps
+float = ["com.apple.calculator"]     # also float these apps (a reload applies to open windows)
 
 [[tile.workspaces]]                  # workspace 1
 screens = ["built-in"]
