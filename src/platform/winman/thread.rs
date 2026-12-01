@@ -166,6 +166,12 @@ impl App {
     pub(super) fn stop(&self) {
         self.inbox.close();
     }
+
+    /// The thread ended or is ending: `stop` ran, or the app never answered AX within
+    /// `SETUP_TRIES`. Such an app is watched again with a new thread.
+    pub(super) fn ended(&self) -> bool {
+        self.inbox.closed()
+    }
 }
 
 /// The app thread: set up the observer, then run jobs and AX callbacks until `stop`.
@@ -272,5 +278,13 @@ mod tests {
         assert!(inbox.closed());
         assert!(inbox.take().is_empty());
         assert!(!inbox.send(Box::new(|_| {})));
+    }
+
+    #[test]
+    fn a_stopped_app_has_ended() {
+        let app = App { inbox: Arc::new(Inbox::default()) };
+        assert!(!app.ended());
+        app.stop();
+        assert!(app.ended());
     }
 }
