@@ -85,6 +85,8 @@ pub struct Model {
     pending: Vec<(WinId, Rect)>,
     /// Tiles out of their tree and closed windows, with their places.
     cache: Cache,
+    /// The window the user drags with the mouse (`mouse`).
+    drag: Option<mouse::Drag>,
 }
 
 impl Model {
@@ -102,6 +104,7 @@ impl Model {
             observed: BTreeMap::new(),
             pending: vec![],
             cache: Cache::default(),
+            drag: None,
         }
     }
 
@@ -145,6 +148,9 @@ impl Model {
         self.asked.remove(&w);
         self.observed.remove(&w);
         self.kinds.remove(&w);
+        if self.dragged() == Some(w) {
+            self.drag = None;
+        }
         self.ws.remove(w);
         self.trees.iter_mut().for_each(|t| {
             t.remove(w);
@@ -379,7 +385,8 @@ impl Model {
                 out.hide.push(w.id);
             }
             let now = frame(w.frame);
-            if let Some(&f) = target.get(&w.id).filter(|f| self.stale(w.id, **f, now, is_parked)) {
+            let fixed = |f: &&Frame| self.dragged() != Some(w.id) && self.stale(w.id, **f, now, is_parked);
+            if let Some(&f) = target.get(&w.id).filter(fixed) {
                 self.asked.insert(w.id, f);
                 out.place.push((w.id, rect(f)));
             }
@@ -454,6 +461,7 @@ fn rect(f: Frame) -> Rect {
     Rect { x: f.x.into(), y: f.y.into(), w: f.w.into(), h: f.h.into() }
 }
 
+mod mouse;
 mod tabs;
 #[cfg(test)]
 mod tests;

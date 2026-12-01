@@ -20,9 +20,11 @@
 //! Ported from `AeroSpace` (MIT, commit bc6be84): tree/normalizeContainers.swift and
 //! tree/TilingContainer.swift.
 
+mod drag;
 mod ops;
 mod slot;
 
+pub use drag::Side;
 pub use slot::Slot;
 
 use super::WinId;

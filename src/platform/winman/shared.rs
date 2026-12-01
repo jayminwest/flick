@@ -168,9 +168,9 @@ mod tests {
         let shared = Shared::new(count);
         let before = CALLS.load(Ordering::SeqCst);
         shared.push(Change::Created(1));
-        shared.push(Change::Moved(1));
+        shared.push(Change::Moved { id: 1, drag: false });
         assert_eq!(CALLS.load(Ordering::SeqCst), before + 1);
-        assert_eq!(shared.drain(), [Change::Created(1), Change::Moved(1)]);
+        assert_eq!(shared.drain(), [Change::Created(1), Change::Moved { id: 1, drag: false }]);
         assert!(shared.drain().is_empty());
         shared.push(Change::MouseUp);
         assert_eq!(CALLS.load(Ordering::SeqCst), before + 2);
@@ -199,16 +199,16 @@ mod tests {
         assert_eq!(calls(), 0);
         assert_eq!(shared.snapshot()[0].title, "cargo test");
         // The next change that wakes carries it.
-        shared.push(Change::Moved(2));
+        shared.push(Change::Moved { id: 2, drag: false });
         assert_eq!(calls(), 1);
-        assert_eq!(shared.drain(), [Change::Retitled(1), Change::Moved(2)]);
+        assert_eq!(shared.drain(), [Change::Retitled(1), Change::Moved { id: 2, drag: false }]);
         // Losing the title wakes, gaining it back does not wake twice before a drain.
         shared.retitle(2, String::new());
         assert_eq!(calls(), 2);
         shared.retitle(2, "back".into());
-        shared.push(Change::Moved(1));
+        shared.push(Change::Moved { id: 1, drag: false });
         assert_eq!(calls(), 2);
-        assert_eq!(shared.drain(), [Change::Retitled(2), Change::Moved(1)]);
+        assert_eq!(shared.drain(), [Change::Retitled(2), Change::Moved { id: 1, drag: false }]);
         assert!(shared.drain().is_empty());
         // A quiet change left after a drain still lets the next waking one call.
         shared.retitle(2, "quiet".into());

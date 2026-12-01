@@ -125,6 +125,8 @@ screens = ["DELL", "secondary"]
 ws-back = "cmd+ctrl+alt+shift+Tab"
 ```
 
+With the mouse: drop a tile on another tile to swap them, or on a tile on another screen to put it there, before or after that tile by the half you drop it on. Drag a tile's edge to resize it; its neighbours give or take the room and keep it. Release the button and the window snaps into its tile. A float dropped on another screen joins the workspace shown there.
+
 Default hotkeys, on Hyper: H/J/K/L focus the window that way (across to the next screen at the edge), 1-8 a workspace, N/P the next or previous one, Tab the last one, arrows move the focused window to the display that way. From a shell: `flick tile focus <left|down|up|right>`, `flick tile ws <1-8|next|prev|back>`, `flick tile move-display <dir>`, `flick tile ls [--json]` (each workspace's tree) and `flick tile restore` (every window back on the focused workspace). Peers may only use `ls`.
 
 ## Launcher appearance

@@ -5,7 +5,8 @@
 //! `AXWindowMiniaturized`, `AXWindowDeminiaturized`, `AXMoved` and `AXResized` (`AeroSpace`
 //! `MacApp.swift:70-72,435-439`), and `AXTitleChanged` so a title is fresh without waiting for
 //! another notification; a title change reads only the title. A window's notifications carry
-//! its id as their refcon.
+//! its id as their refcon. `AXMoved` and `AXResized` carry whether the left mouse button was
+//! down then, so tile can tell a user drag from its own frame sets.
 //! The windows that exist when the thread starts come from one enumeration of `AXWindows`.
 //!
 //! On the main thread (`Global`): `NSWorkspace` launch, activate (an app that launched as an
@@ -238,7 +239,7 @@ impl Watched {
     }
 
     fn handle(&mut self, note: Note) {
-        let (id, change): (WinId, fn(WinId) -> Change) = match (note.kind, note.window) {
+        let (id, change) = match (note.kind, note.window) {
             (Kind::Created, _) => {
                 self.register(note.element);
                 return;
@@ -251,16 +252,18 @@ impl Watched {
                 for w in ids {
                     self.update(w);
                 }
-                (id, Change::Focused)
+                (id, Change::Focused(id))
             }
             (Kind::Destroyed, Some(id)) => {
                 self.unregister(id);
                 return;
             }
-            (Kind::Minimized, Some(id)) => (id, Change::Minimized),
-            (Kind::Deminimized, Some(id)) => (id, Change::Deminimized),
-            (Kind::Moved, Some(id)) => (id, Change::Moved),
-            (Kind::Resized, Some(id)) => (id, Change::Resized),
+            (Kind::Minimized, Some(id)) => (id, Change::Minimized(id)),
+            (Kind::Deminimized, Some(id)) => (id, Change::Deminimized(id)),
+            (Kind::Moved, Some(id)) => (id, Change::Moved { id, drag: events::left_mouse_down() }),
+            (Kind::Resized, Some(id)) => {
+                (id, Change::Resized { id, drag: events::left_mouse_down() })
+            }
             (Kind::Retitled, Some(id)) => {
                 if let Some(el) = self.window(id) {
                     self.shared.retitle(id, ax::string_attr(el, "AXTitle").unwrap_or_default());
@@ -271,7 +274,7 @@ impl Watched {
         };
         if self.windows.contains_key(&id) {
             self.update(id);
-            self.shared.push(change(id));
+            self.shared.push(change);
         }
     }
 }

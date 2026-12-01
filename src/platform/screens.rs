@@ -1,6 +1,6 @@
 //! Screen geometry.
 
-use objc2_app_kit::NSScreen;
+use objc2_app_kit::{NSEvent, NSScreen};
 use objc2_foundation::{NSNumber, NSRect, NSString};
 
 use super::Rect;
@@ -46,6 +46,15 @@ pub fn all() -> Vec<Screen> {
         name: s.localizedName().to_string(),
     };
     screens.iter().map(|s| screen(&s)).collect()
+}
+
+/// The mouse pointer, in Accessibility coordinates; None without screens.
+pub fn cursor() -> Option<(f64, f64)> {
+    let screens = NSScreen::screens(super::mtm());
+    let flip = flipper(&screens)?;
+    let p = NSEvent::mouseLocation();
+    let r = flip(objc2_foundation::NSRect::new(p, objc2_foundation::NSSize::new(0.0, 0.0)));
+    Some((r.x, r.y))
 }
 
 /// The screen's `CGDirectDisplayID` (its `NSScreenNumber`); 0 if it has none.
