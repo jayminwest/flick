@@ -48,6 +48,7 @@ const NET_DENIED: &[(&str, &[&str])] = &[
             "close",
             "balance",
             "reset",
+            "resize",
         ],
     ),
     ("drive", &[]),

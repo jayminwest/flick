@@ -1,9 +1,9 @@
 use super::*;
 use crate::modules::tile::keys::{Go, Mode};
-use crate::modules::tile::layout::{self, Frame, Opts};
+use crate::modules::tile::layout::{self, Frame};
 use crate::modules::tile::reconcile::World;
 use crate::modules::tile::rules::{self, Rules};
-use crate::modules::tile::tree::{Node, Orientation};
+use crate::modules::tile::tree::{Child, Node, Orientation};
 use crate::modules::tile::workspace::{COUNT, Match, Screen};
 use crate::platform::Rect;
 use crate::platform::winman::{AppInfo, Button, Focus};
@@ -171,4 +171,40 @@ fn zoom_float_and_close_act_on_the_focused_window() {
     run(&mut m, Action::Float, &[]);
     assert_eq!((m.kind(1), tiles(&m, 1)), (Some(Kind::Tile), vec![2]));
     assert_eq!(run(&mut m, Action::Close, &windows), Done { close: Some(1), ..Done::said("closed 1") });
+}
+
+/// `(1 over 2) | (3 over 4)`, with 1 focused.
+fn two_by_two() -> (Model, [WinInfo; 4]) {
+    let windows = [win(1), win(2), win(3), win(4)];
+    let mut m = model(&windows);
+    m.focus_window(2);
+    run(&mut m, Action::Join(Dir::Left), &windows);
+    m.focus_window(4);
+    run(&mut m, Action::Join(Dir::Left), &windows);
+    m.focus_window(1);
+    (m, windows)
+}
+
+#[test]
+fn resize_grows_and_shrinks_the_focused_tile_in_a_two_by_two() {
+    let (mut m, windows) = two_by_two();
+    assert_eq!(frame_of(&m, 1), Frame { x: 0, y: 0, w: 500, h: 400 });
+    assert_eq!(said(&mut m, Action::Resize(Size::Wider), &windows), "resized 1");
+    assert_eq!(said(&mut m, Action::Resize(Size::Taller), &windows), "resized 1");
+    assert_eq!(frame_of(&m, 1), Frame { x: 0, y: 0, w: 550, h: 450 });
+    assert_eq!(frame_of(&m, 2), Frame { x: 0, y: 450, w: 550, h: 350 });
+    assert_eq!(frame_of(&m, 3), Frame { x: 550, y: 0, w: 450, h: 400 });
+    for size in [Size::Narrower, Size::Narrower, Size::Shorter, Size::Shorter] {
+        run(&mut m, Action::Resize(size), &windows);
+    }
+    assert_eq!(frame_of(&m, 1), Frame { x: 0, y: 0, w: 450, h: 350 });
+    // Balance evens them out; reset flattens the tree.
+    assert_eq!(said(&mut m, Action::Balance, &windows), "balanced workspace 1");
+    assert_eq!(frame_of(&m, 1), Frame { x: 0, y: 0, w: 500, h: 400 });
+    run(&mut m, Action::Reset, &windows);
+    let root = m.tree(ws(1)).root();
+    assert!(root.children.iter().all(|c| matches!(c, Child { weight: 1.0, node: Node::Window(_) })));
+    assert_eq!(frame_of(&m, 1), Frame { x: 0, y: 0, w: 250, h: 800 });
+    // In one row nothing splits vertically.
+    assert_eq!(said(&mut m, Action::Resize(Size::Taller), &windows), "not a tile, or nothing that way");
 }

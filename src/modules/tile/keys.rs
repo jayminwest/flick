@@ -3,20 +3,22 @@
 //! Every always-on action has a default hotkey on Hyper (`cmd+ctrl+alt+shift`, what `[keys]
 //! hyper` makes Caps Lock send), so under secure input the hotkeys' ctrl layer still fires
 //! them (flick-1271); `[tile.keys]` overrides one per action, and an empty spec unbinds it.
-//! Hyper+; arms the one-shot prefix layer (flick-c2ea), whose keys act on the focused window.
-//! Layer keys also fire with Hyper held (`core::layer::plan`) and are not configurable. Pure
-//! Rust.
+//! Hyper+; arms the one-shot prefix layer (flick-c2ea), whose keys act on the focused window;
+//! its r arms the modal resize layer (flick-85f1). Layer keys also fire with Hyper held
+//! (`core::layer::plan`) and are not configurable. Pure Rust.
 
 use std::collections::BTreeMap;
 
 use super::nav::Dir;
-use super::tree::Layout;
+use super::tree::{Layout, Orientation};
 use super::workspace::{COUNT, Ws};
 use crate::core::Binding;
 use crate::core::layer::Layer;
 
 /// The modifiers of every default hotkey.
 const HYPER: &str = "cmd+ctrl+alt+shift";
+/// How far one resize press moves a tile's edge, in pixels (`AeroSpace`'s `resize width +50`).
+pub const RESIZE_STEP: i32 = 50;
 
 /// Where a workspace switch goes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -34,6 +36,8 @@ pub enum Go {
 pub enum Mode {
     /// One key, then back to normal.
     Prefix,
+    /// h/l and j/k resize until Escape or Enter.
+    Resize,
 }
 
 impl Mode {
@@ -41,6 +45,45 @@ impl Mode {
     pub fn layer(self) -> &'static str {
         match self {
             Mode::Prefix => "tile-prefix",
+            Mode::Resize => "tile-resize",
+        }
+    }
+}
+
+/// Which way a resize press moves the focused tile's edge.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Size {
+    Narrower,
+    Wider,
+    Taller,
+    Shorter,
+}
+
+impl Size {
+    const ALL: [Size; 4] = [Size::Narrower, Size::Wider, Size::Taller, Size::Shorter];
+
+    /// The orientation of the container it resizes in.
+    pub fn orientation(self) -> Orientation {
+        match self {
+            Size::Narrower | Size::Wider => Orientation::H,
+            Size::Taller | Size::Shorter => Orientation::V,
+        }
+    }
+
+    /// Pixels the tile grows by (negative: shrinks).
+    pub fn delta(self) -> i32 {
+        match self {
+            Size::Wider | Size::Taller => RESIZE_STEP,
+            Size::Narrower | Size::Shorter => -RESIZE_STEP,
+        }
+    }
+
+    fn word(self) -> &'static str {
+        match self {
+            Size::Narrower => "narrower",
+            Size::Wider => "wider",
+            Size::Taller => "taller",
+            Size::Shorter => "shorter",
         }
     }
 }
@@ -72,6 +115,7 @@ pub enum Action {
     Balance,
     /// Flatten the focused workspace's tree.
     Reset,
+    Resize(Size),
 }
 
 /// The prefix's actions without an argument, by verb and key.
@@ -97,13 +141,14 @@ impl Action {
     }
 
     /// Its `[tile.keys]` name, also its hotkey key: `focus-left`, `ws-3`, `ws-next`,
-    /// `move-display-up`, `prefix`, `swap-left`, `send-3`, `stack`.
+    /// `move-display-up`, `prefix`, `swap-left`, `send-3`, `stack`, `resize-wider`.
     pub fn slug(self) -> String {
         match self {
             Action::Focus(dir) => format!("focus-{}", dir_word(dir)),
             Action::Workspace(go) => format!("ws-{}", go_word(go)),
             Action::MoveDisplay(dir) => format!("move-display-{}", dir_word(dir)),
             Action::Arm(Mode::Prefix) => "prefix".into(),
+            Action::Arm(Mode::Resize) => "resize".into(),
             Action::Swap(dir) => format!("swap-{}", dir_word(dir)),
             Action::Join(dir) => format!("join-{}", dir_word(dir)),
             Action::Send(ws) => format!("send-{}", ws.number()),
@@ -114,6 +159,7 @@ impl Action {
             Action::Close => "close".into(),
             Action::Balance => "balance".into(),
             Action::Reset => "reset".into(),
+            Action::Resize(size) => format!("resize-{}", size.word()),
         }
     }
 
@@ -141,8 +187,8 @@ impl Action {
 /// A layer's actions, each with its key spec.
 type Specs = Vec<(String, Action)>;
 
-/// The prefix's actions with their key specs.
-fn layer_specs() -> Specs {
+/// The prefix's and resize mode's actions with their key specs.
+fn layer_specs() -> (Specs, Specs) {
     let mut prefix = vec![];
     for dir in Dir::ALL {
         let key = format!("Key{}", vim_key(dir));
@@ -152,20 +198,36 @@ fn layer_specs() -> Specs {
     }
     prefix.extend(Ws::all().map(|ws| (format!("Digit{}", ws.number()), Action::Send(ws))));
     prefix.extend(BARE.map(|(a, key)| (key.to_string(), a)));
-    prefix
+    prefix.push(("KeyR".into(), Action::Arm(Mode::Resize)));
+    let resize = Size::ALL.map(|s| {
+        let dir = match s {
+            Size::Narrower => Dir::Left,
+            Size::Taller => Dir::Down,
+            Size::Shorter => Dir::Up,
+            Size::Wider => Dir::Right,
+        };
+        (format!("Key{}", vim_key(dir)), Action::Resize(s))
+    });
+    (prefix, resize.into())
 }
 
 fn layer_actions() -> Vec<Action> {
-    layer_specs().into_iter().map(|(_, a)| a).collect()
+    let (prefix, resize) = layer_specs();
+    prefix.into_iter().chain(resize).map(|(_, a)| a).collect()
 }
 
-/// tile's layer: the prefix (h/j/k/l swap, also with ctrl; shift+h/j/k/l join; 1-8 send;
-/// s stack, t tiles, z zoom, f float, x close, = balance, backspace reset).
+/// tile's layers: the prefix (h/j/k/l swap, also with ctrl; shift+h/j/k/l join; 1-8 send;
+/// s stack, t tiles, z zoom, f float, x close, = balance, backspace reset, r resize mode)
+/// and resize mode (h/l narrower and wider, j/k taller and shorter).
 pub fn layers() -> Vec<Layer> {
     let bind = |specs: Specs| {
         specs.into_iter().map(|(spec, a)| Binding { spec, key: Ok(a.slug()) }).collect()
     };
-    vec![Layer { name: Mode::Prefix.layer(), one_shot: true, bindings: bind(layer_specs()) }]
+    let (prefix, resize) = layer_specs();
+    vec![
+        Layer { name: Mode::Prefix.layer(), one_shot: true, bindings: bind(prefix) },
+        Layer { name: Mode::Resize.layer(), one_shot: false, bindings: bind(resize) },
+    ]
 }
 
 fn dir_word(dir: Dir) -> &'static str {
@@ -219,7 +281,8 @@ pub fn go(word: &str) -> Result<Go, String> {
         .ok_or_else(|| format!("tile: ws: expected 1-{COUNT}, next, prev or back"))
 }
 
-/// The action verb `args` names (`focus h`, `ws next`, `swap left`, `send 3`, `zoom`), or `None` for a verb that names none.
+/// The action verb `args` names (`focus h`, `ws next`, `swap left`, `send 3`, `zoom`,
+/// `resize wider`), or `None` for a verb that names none.
 pub fn verb(args: &[String]) -> Option<Result<Action, String>> {
     let words: Vec<&str> = args.iter().map(String::as_str).collect();
     Some(match words[..] {
@@ -234,6 +297,11 @@ pub fn verb(args: &[String]) -> Option<Result<Action, String>> {
             .and_then(Ws::new)
             .map(Action::Send)
             .ok_or_else(|| format!("tile: send: expected 1-{COUNT}")),
+        ["resize", s] => Size::ALL
+            .into_iter()
+            .find(|z| z.word() == s)
+            .map(Action::Resize)
+            .ok_or_else(|| "tile: resize: expected narrower, wider, taller or shorter".into()),
         [bare] => return BARE.into_iter().map(|(a, _)| a).find(|a| a.slug() == bare).map(Ok),
         _ => return None,
     })
@@ -331,8 +399,9 @@ mod tests {
     /// The prefix keys of the `AeroSpace` trial's header comment, and what each runs.
     #[test]
     fn the_prefix_binds_every_key_of_the_aerospace_header() {
-        let [prefix] = &layers()[..] else { panic!("one layer") };
+        let [prefix, resize] = &layers()[..] else { panic!("two layers") };
         assert_eq!((prefix.name, prefix.one_shot), ("tile-prefix", true));
+        assert_eq!((resize.name, resize.one_shot), ("tile-resize", false));
         let keys = |l: &Layer| -> Vec<(String, String)> {
             l.bindings.iter().map(|b| (b.spec.clone(), b.key.clone().unwrap())).collect()
         };
@@ -353,20 +422,39 @@ mod tests {
             ("KeyX", "close"),
             ("Equal", "balance"),
             ("Backspace", "reset"),
+            ("KeyR", "resize"),
         ] {
             assert!(has(prefix, spec, key), "{spec}");
         }
-        assert_eq!(prefix.bindings.len(), 12 + COUNT + 7);
+        assert_eq!(prefix.bindings.len(), 12 + COUNT + 8);
     }
 
     #[test]
-    fn every_prefix_key_parses_with_and_without_hyper() {
-        for b in &layers()[0].bindings {
+    fn resize_mode_binds_h_l_width_and_j_k_height_and_every_layer_key_parses() {
+        let [prefix, resize] = &layers()[..] else { panic!("two layers") };
+        let keys = |l: &Layer| -> Vec<(String, String)> {
+            l.bindings.iter().map(|b| (b.spec.clone(), b.key.clone().unwrap())).collect()
+        };
+        assert_eq!(
+            keys(resize),
+            [("KeyH", "resize-narrower"), ("KeyL", "resize-wider"), ("KeyJ", "resize-taller"), ("KeyK", "resize-shorter")]
+                .map(|(s, k)| (s.to_string(), k.to_string()))
+        );
+        for b in prefix.bindings.iter().chain(&resize.bindings) {
             assert!(b.spec.parse::<Hotkey>().is_ok(), "{}", b.spec);
             assert!(format!("{HYPER}+{}", b.spec).parse::<Hotkey>().is_ok(), "{}", b.spec);
             let a = Action::from_slug(b.key.as_ref().unwrap()).unwrap();
             assert_eq!(a.slug(), *b.key.as_ref().unwrap());
         }
+    }
+
+    #[test]
+    fn resize_steps_are_fifty_pixels_along_their_axis() {
+        let steps = Size::ALL.map(|s| (s.orientation(), s.delta()));
+        assert_eq!(
+            steps,
+            [(Orientation::H, -50), (Orientation::H, 50), (Orientation::V, 50), (Orientation::V, -50)]
+        );
     }
 
     fn words(text: &str) -> Vec<String> {
@@ -382,6 +470,7 @@ mod tests {
         assert_eq!(ok("swap l"), Action::Swap(Dir::Right));
         assert_eq!(ok("join down"), Action::Join(Dir::Down));
         assert_eq!(ok("send 4"), Action::Send(Ws::new(4).unwrap()));
+        assert_eq!(ok("resize wider"), Action::Resize(Size::Wider));
         assert_eq!(ok("stack"), Action::Layout(Layout::Accordion));
         assert_eq!(ok("tiles"), Action::Layout(Layout::Tiles));
         for bare in ["zoom", "float", "close", "balance", "reset"] {
@@ -394,11 +483,14 @@ mod tests {
         let err = |text: &str| verb(&words(text)).unwrap().unwrap_err();
         assert_eq!(err("send 9"), "tile: send: expected 1-8");
         assert_eq!(err("send x"), "tile: send: expected 1-8");
+        assert_eq!(err("resize up"), "tile: resize: expected narrower, wider, taller or shorter");
         assert_eq!(err("swap x"), "tile: expected left, down, up or right, not \"x\"");
         // Layers arm only from hotkeys; unknown words and arities name nothing.
-        for none in ["prefix", "warp", "zoom now", "send", ""] {
+        for none in ["prefix", "resize", "warp", "zoom now", "send", ""] {
             assert_eq!(verb(&words(none)), None, "{none}");
         }
+        assert_eq!(Action::Arm(Mode::Resize).slug(), "resize");
+        assert_eq!(Action::from_slug("resize"), Some(Action::Arm(Mode::Resize)));
         assert_eq!(Action::from_slug("prefix"), Some(Action::Arm(Mode::Prefix)));
     }
 }

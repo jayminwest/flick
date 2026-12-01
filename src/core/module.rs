@@ -44,7 +44,10 @@ impl Cx<'_> {
 
     #[cfg_attr(
         not(test),
-        expect(dead_code, reason = "no module ends a layer itself yet: Escape ends tile's prefix")
+        expect(
+            dead_code,
+            reason = "no module ends a layer itself yet: Escape and Enter end tile's"
+        )
     )]
     /// End the armed hotkey layer, if any, once this call returns.
     #[expect(clippy::unused_self, reason = "a Cx capability, though the queue is thread-local")]

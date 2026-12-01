@@ -1,13 +1,14 @@
 //! What each tile action does to the model: focus, workspace and display moves, and the
 //! prefix commands on the focused window (flick-c2ea): swap, join, send to a workspace,
-//! stack/tiles, zoom, float, close, balance and reset.
+//! stack/tiles, zoom, float, close, balance, reset, and resize mode's steps (flick-85f1).
 //! Pure Rust over `Model`: the caller makes the screen match (`Model::moves`) and does
 //! what `Done` says.
 
 use super::WinId;
-use super::keys::Action;
+use super::keys::{Action, Size};
+use super::layout::Opts;
 use super::nav::{self, Dir};
-use super::reconcile::{Model, centred};
+use super::reconcile::{Model, centred, frame, stacked};
 use super::rules::Kind;
 use super::tree::Layout;
 use super::workspace::Ws;
@@ -85,6 +86,7 @@ fn on_window(m: &mut Model, action: Action, windows: &[WinInfo]) -> Done {
             kind.map(|k| format!("{} {w}", if k == Kind::Float { "floated" } else { "tiled" }))
         }
         Action::Close => return Done { close: Some(w), ..Done::said(format!("closed {w}")) },
+        Action::Resize(size) => m.resize(size).then(|| format!("resized {w}")),
         _ => None,
     };
     Done::said(said.unwrap_or_else(|| "not a tile, or nothing that way".into()))
@@ -177,6 +179,15 @@ impl Model {
         self.tree_mut(self.ws.focused()).reset();
     }
 
+    /// Grow or shrink the focused tile by `size`, as laid out on its screen; false when
+    /// nothing from it up can resize that way.
+    pub fn resize(&mut self, size: Size) -> bool {
+        let Some((w, ws)) = self.focused_tile() else { return false };
+        let Some(i) = self.ws.screen_of(ws) else { return false };
+        let screens = self.ws.screens();
+        let (area, opts) = (frame(screens[i].area), Opts { stacked: stacked(screens) });
+        self.tree_mut(ws).resize(w, size.orientation(), size.delta(), area, opts)
+    }
 }
 
 #[cfg(test)]

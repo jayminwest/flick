@@ -5,8 +5,8 @@
 //! (`tree`) laid out in its screen's area (`layout`), plus floats. winman reports every
 //! window; each change posts `ModuleChanged`, and `sync` catches up: `park` keeps the
 //! crash-safe record of parked windows, `reconcile` updates the model (rules, pins, focus
-//! from macOS) and says which windows to place, bring back and park. Hotkeys, the prefix
-//! layer, and verbs (`keys`) run actions (`commands`): focus the window that way
+//! from macOS) and says which windows to place, bring back and park. Hotkeys, the prefix and
+//! resize layers, and verbs (`keys`) run actions (`commands`): focus the window that way
 //! (`nav`), switch workspaces, move a window to another display, and the prefix commands on
 //! the focused window. `tile ls` shows the trees (`ls`).
 //!
@@ -339,7 +339,7 @@ impl Module for Tile {
         keys::bindings(&self.keys)
     }
 
-    /// The prefix (Hyper+;).
+    /// The prefix (Hyper+;) and resize mode (its r).
     fn layers(&self) -> Vec<Layer> {
         keys::layers()
     }
@@ -368,6 +368,7 @@ impl Module for Tile {
     fn verbs(&self) -> &'static str {
         "tile ls [--json] | tile focus <dir> | tile ws <n|next|prev|back> | \
          tile move-display <dir> | tile swap|join <dir> | tile send <n> | \
-         tile stack|tiles|zoom|float|close|balance|reset | tile restore"
+         tile stack|tiles|zoom|float|close|balance|reset | \
+         tile resize narrower|wider|taller|shorter | tile restore"
     }
 }

@@ -42,7 +42,6 @@ pub fn layout(tree: &Tree, area: Frame, opts: Opts) -> Vec<(WinId, Frame)> {
     out
 }
 
-#[cfg_attr(not(test), expect(dead_code, reason = "tile's resize mode (flick-85f1) calls it"))]
 /// The frame of the container at `path` (child indices from the root), laid out in `area`.
 pub fn rect_at(tree: &Tree, path: &[usize], area: Frame, opts: Opts) -> Option<Frame> {
     let mut c = tree.root();

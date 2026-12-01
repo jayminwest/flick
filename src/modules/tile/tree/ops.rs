@@ -6,7 +6,6 @@ use crate::modules::tile::layout::{self, Frame, Opts};
 
 /// The smallest share, in pixels, a resize leaves a tile (unless the container is too small
 /// to give every child that much). A constant, not a setting.
-#[cfg_attr(not(test), expect(dead_code, reason = "tile's resize mode (flick-85f1) uses it"))]
 pub const MIN_TILE: f64 = 20.0;
 
 impl Tree {
@@ -94,7 +93,6 @@ impl Tree {
     /// The siblings give or take the space in proportion to their sizes, and each tile keeps
     /// at least `MIN_TILE`. The container's weights become its pixel sizes. False when no
     /// container from `win` up can resize that way.
-    #[cfg_attr(not(test), expect(dead_code, reason = "tile's resize mode (flick-85f1) calls it"))]
     pub fn resize(
         &mut self,
         win: WinId,

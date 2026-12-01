@@ -1,8 +1,8 @@
 //! The prefix (Hyper+;) and resize mode through the module: each key of the `AeroSpace`
-//! trial's header comment does what it says (flick-c2ea).
+//! trial's header comment does what it says (flick-c2ea, flick-85f1).
 
 use super::*;
-use crate::core::layer::{self, Ask};
+use crate::core::layer::{self, Ask, Slot};
 
 fn focused_first() -> Vec<WinInfo> {
     let mut first = win(1, 0.0);
@@ -16,7 +16,7 @@ fn press(t: &mut Tile, cx: &mut Cx, key: &str) -> Vec<String> {
 }
 
 #[test]
-fn hyper_semicolon_arms_the_prefix() {
+fn hyper_semicolon_arms_the_prefix_and_r_arms_resize_mode() {
     with_tile(focused_first(), |t, cx| {
         FRONT.set(Some(41));
         // Not running: nothing arms.
@@ -28,8 +28,10 @@ fn hyper_semicolon_arms_the_prefix() {
         assert_eq!(prefix.spec, "cmd+ctrl+alt+shift+Semicolon");
         assert!(press(t, cx, "prefix").is_empty());
         assert_eq!(layer::take(), [Ask::Arm("tile-prefix".into())]);
+        assert!(press(t, cx, "resize").is_empty());
+        assert_eq!(layer::take(), [Ask::Arm("tile-resize".into())]);
         let names: Vec<&str> = t.layers().iter().map(|l| l.name).collect();
-        assert_eq!(names, ["tile-prefix"]);
+        assert_eq!(names, ["tile-prefix", "tile-resize"]);
     });
 }
 
@@ -79,5 +81,31 @@ fn prefix_keys_stack_tile_zoom_float_balance_and_reset() {
         assert_eq!(run(t, cx, &["balance"]).unwrap(), "balanced workspace 1");
         assert_eq!(run(t, cx, &["reset"]).unwrap(), "reset workspace 1");
         assert_eq!(t.model.tree(workspace::Ws::new(1).unwrap()).windows(), [2, 1]);
+    });
+}
+
+#[test]
+fn resize_mode_resizes_until_escape_or_enter() {
+    with_tile(focused_first(), |t, cx| {
+        FRONT.set(Some(41));
+        t.on_event(Event::Started, cx);
+        calls();
+        // l is wider, h narrower; j and k find no vertical split here.
+        assert_eq!(press(t, cx, "resize-wider"), ["place 1,2"]);
+        assert_eq!(x_of(2), Some(550.0));
+        press(t, cx, "resize-narrower");
+        press(t, cx, "resize-narrower");
+        assert_eq!(x_of(2), Some(450.0));
+        assert!(press(t, cx, "resize-taller").is_empty());
+        assert_eq!(run(t, cx, &["resize", "shorter"]).unwrap(), "not a tile, or nothing that way");
+        // The mode holds its keys, Hyper+key too, until Escape or Enter end it; then the
+        // always-on Hyper+H focuses again.
+        let resize = t.layers().remove(1);
+        let slots = layer::plan(&resize);
+        let hyper_h = slots.iter().find(|s| s.spec == "cmd+ctrl+alt+shift+KeyH").unwrap();
+        assert_eq!((hyper_h.key.clone(), hyper_h.ends), (Some(Ok("resize-narrower".into())), false));
+        let ends: Vec<&Slot> = slots.iter().filter(|s| s.ends).collect();
+        assert_eq!(ends.iter().map(|s| s.spec.as_str()).collect::<Vec<_>>(), ["Escape", "Enter"]);
+        assert!(t.hotkeys().iter().any(|b| b.spec == "cmd+ctrl+alt+shift+KeyH" && b.key == Ok("focus-left".into())));
     });
 }
