@@ -1,5 +1,6 @@
 //! The module contract: one feature behind a narrow interface.
 
+use super::layer::{self, Ask, Layer};
 use super::store::Store;
 use super::{Action, Event, Form, Item, ItemId, ListView, Outcome, Ranker};
 use crate::config::Section;
@@ -32,6 +33,33 @@ pub struct Cx<'a> {
 impl Cx<'_> {
     pub fn hide(&self) {
         (self.hide)();
+    }
+
+    #[cfg_attr(
+        not(test),
+        expect(
+            dead_code,
+            reason = "tile's prefix and resize mode (flick-c2ea, flick-85f1) are the first callers"
+        )
+    )]
+    /// Arm the hotkey layer `name` (a module's `layers`), replacing any armed one. The
+    /// controller binds it once this call returns; an unknown name is logged.
+    #[expect(clippy::unused_self, reason = "a Cx capability, though the queue is thread-local")]
+    pub fn arm_layer(&self, name: &str) {
+        layer::ask(Ask::Arm(name.into()));
+    }
+
+    #[cfg_attr(
+        not(test),
+        expect(
+            dead_code,
+            reason = "tile's prefix and resize mode (flick-c2ea, flick-85f1) are the first callers"
+        )
+    )]
+    /// End the armed hotkey layer, if any, once this call returns.
+    #[expect(clippy::unused_self, reason = "a Cx capability, though the queue is thread-local")]
+    pub fn end_layer(&self) {
+        layer::ask(Ask::End);
     }
 }
 
@@ -149,6 +177,12 @@ pub trait Module {
 
     /// Global hotkeys this module wants, from its config table.
     fn hotkeys(&self) -> Vec<Binding> {
+        vec![]
+    }
+
+    /// Transient hotkey layers this module may arm (`Cx::arm_layer`), from its config table.
+    /// A layer's press runs `hotkey` with the binding's key, like an always-on binding.
+    fn layers(&self) -> Vec<Layer> {
         vec![]
     }
 
