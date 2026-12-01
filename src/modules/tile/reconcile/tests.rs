@@ -1,0 +1,308 @@
+use super::*;
+use crate::platform::winman::{AppInfo, Button, Focus};
+
+const LAPTOP: Rect = Rect { x: 0.0, y: 0.0, w: 1000.0, h: 800.0 };
+const DELL: Rect = Rect { x: 1000.0, y: 0.0, w: 2000.0, h: 1000.0 };
+
+fn screens() -> Vec<Screen> {
+    vec![
+        Screen { id: 1, name: "Built-in Retina Display".into(), built_in: true, area: LAPTOP },
+        Screen { id: 2, name: "DELL U2723QE".into(), built_in: false, area: DELL },
+    ]
+}
+
+fn ws(n: usize) -> Ws {
+    Ws::new(n).unwrap()
+}
+
+/// 1-2 on the laptop, 3-4 on the DELL; Slack on 5.
+fn model() -> Model {
+    let mut pins: [Vec<Match>; COUNT] = Default::default();
+    pins[0] = vec![Match::BuiltIn];
+    pins[1] = vec![Match::BuiltIn];
+    pins[2] = vec![Match::parse("DELL")];
+    pins[3] = vec![Match::parse("DELL")];
+    let rules = Rules::new(vec![("com.tinyspeck.slackmacgap".into(), ws(5))], vec![]);
+    Model::new(pins, rules)
+}
+
+fn win(id: WinId, pid: i32) -> WinInfo {
+    WinInfo {
+        id,
+        app: AppInfo { pid, bundle_id: Some(format!("com.example.p{pid}")), hidden: false },
+        title: String::new(),
+        frame: Rect { x: 10.0, y: 10.0, w: 300.0, h: 200.0 },
+        subrole: Some(rules::STANDARD.into()),
+        minimized: false,
+        fullscreen: false,
+        fullscreen_button: Button::Enabled,
+        close_button: Button::Enabled,
+        minimize_button: Button::Enabled,
+        identifier: None,
+        title_buttons: true,
+        focus: Focus::default(),
+        level: Some(0),
+    }
+}
+
+fn focused(mut w: WinInfo) -> WinInfo {
+    w.focus = Focus { focused: true, main: true };
+    w
+}
+
+fn world(windows: &[WinInfo], front: Option<i32>) -> World<'_> {
+    World { windows, front, mouse_down: false, screens: screens(), regular: |pid| pid != ACCESSORY }
+}
+
+/// The pid of an app without a Dock icon.
+const ACCESSORY: i32 = 66;
+
+#[test]
+fn an_accessory_apps_window_without_a_close_button_is_a_popup() {
+    let mut m = model();
+    let panel = WinInfo { close_button: Button::Missing, ..win(1, ACCESSORY) };
+    let regular = WinInfo { close_button: Button::Missing, ..win(2, 7) };
+    let windows = [panel, regular];
+    m.update(world(&windows, None));
+    assert_eq!(m.kind(1), None);
+    assert_eq!(tiles(&m, 1), [2]);
+}
+
+fn tiles(m: &Model, n: usize) -> Vec<WinId> {
+    m.tree(ws(n)).windows()
+}
+
+fn ids(frames: &[(WinId, Rect)]) -> Vec<WinId> {
+    frames.iter().map(|(w, _)| *w).collect()
+}
+
+#[test]
+fn new_windows_tile_float_pin_or_are_left_alone() {
+    let mut m = model();
+    let dialog = WinInfo { subrole: Some("AXDialog".into()), ..win(2, 20) };
+    let popup = WinInfo { title_buttons: false, level: Some(3), ..win(3, 30) };
+    let slack = WinInfo {
+        app: AppInfo { pid: 50, bundle_id: Some("com.tinyspeck.slackmacgap".into()), hidden: false },
+        ..win(5, 50)
+    };
+    let small = WinInfo { fullscreen_button: Button::Disabled, ..win(6, 60) };
+    let bare = WinInfo { fullscreen_button: Button::Missing, subrole: None, ..win(7, 70) };
+    let windows = [win(1, 10), dialog, popup, slack, small, bare, win(8, 80)];
+    m.update(world(&windows, None));
+    assert_eq!(tiles(&m, 1), [1, 8]);
+    assert_eq!((m.kind(1), m.kind(2), m.kind(3)), (Some(Kind::Tile), Some(Kind::Float), None));
+    assert_eq!((m.kind(6), m.kind(7)), (Some(Kind::Float), Some(Kind::Float)));
+    assert_eq!(m.workspaces().workspace_of(5), Some(ws(5)));
+    assert_eq!(m.workspaces().workspace_of(3), None);
+    // Laid out side by side on the laptop; Slack's workspace is not visible: parked.
+    let moves = m.moves(&windows, &BTreeSet::new());
+    assert_eq!(
+        moves.place,
+        [(1, Rect { w: 500.0, ..LAPTOP }), (8, Rect { x: 500.0, w: 500.0, ..LAPTOP })]
+    );
+    assert_eq!((moves.show, moves.hide), (vec![], vec![5]));
+    // Nothing changed: nothing to do. A popup stays unmanaged.
+    m.update(world(&windows, None));
+    assert_eq!(m.moves(&windows, &BTreeSet::from([5])), Moves::default());
+}
+
+#[test]
+fn new_windows_wait_for_the_mouse_button() {
+    let mut m = model();
+    let windows = [win(1, 10)];
+    m.update(World { mouse_down: true, ..world(&windows, None) });
+    assert_eq!(m.kind(1), None);
+    m.update(world(&windows, None));
+    assert_eq!(tiles(&m, 1), [1]);
+}
+
+#[test]
+fn a_tile_leaves_its_tree_while_minimized_full_screen_or_hidden() {
+    let mut m = model();
+    let mut windows = vec![win(1, 10), win(2, 20)];
+    m.update(world(&windows, None));
+    windows[0].minimized = true;
+    windows[1].app.hidden = true;
+    m.update(world(&windows, None));
+    assert!(tiles(&m, 1).is_empty());
+    windows[0].minimized = false;
+    windows[1].app.hidden = false;
+    windows[1].fullscreen = true;
+    m.update(world(&windows, None));
+    assert_eq!(tiles(&m, 1), [1]);
+    // Minimized and full-screen windows on a hidden workspace are not parked.
+    m.switch(Go::To(ws(2)));
+    windows[0].minimized = true;
+    let moves = m.moves(&windows, &BTreeSet::new());
+    assert!(moves.hide.is_empty(), "{moves:?}");
+}
+
+#[test]
+fn focus_follows_changes_macos_reports() {
+    let mut m = model();
+    let mut windows = vec![focused(win(1, 10)), win(2, 20), win(3, 30)];
+    m.update(world(&windows, Some(10)));
+    assert_eq!(m.focused(), Some(1));
+    // tile focused 2; a sync that still reads 1 as focused does not undo it.
+    m.focus_window(2);
+    m.update(world(&windows, Some(10)));
+    assert_eq!(m.focused(), Some(2));
+    // macOS moves focus to 3: tile follows. Then to a window tile does not know.
+    windows[2] = focused(win(3, 30));
+    m.update(world(&windows, Some(30)));
+    assert_eq!(m.focused(), Some(3));
+    m.update(world(&windows, Some(99)));
+    assert_eq!(m.focused(), Some(3));
+    // A window on another visible workspace focuses that workspace; one on a hidden
+    // workspace changes nothing.
+    m.switch(Go::To(ws(3)));
+    windows.push(focused(win(4, 40)));
+    m.update(world(&windows, Some(40)));
+    assert_eq!((m.focused(), m.workspaces().focused()), (Some(4), ws(3)));
+    m.update(world(&windows, Some(10)));
+    assert_eq!((m.focused(), m.workspaces().focused()), (Some(1), ws(1)));
+    m.switch(Go::To(ws(2)));
+    m.update(world(&windows, Some(30)));
+    assert_eq!((m.focused(), m.workspaces().focused()), (None, ws(2)));
+    m.focus_window(99);
+}
+
+#[test]
+fn a_closing_focused_window_hands_focus_to_the_one_before() {
+    let mut m = model();
+    let windows = [win(1, 10), win(2, 20), win(3, 30)];
+    m.update(world(&windows, None));
+    m.focus_window(1);
+    m.focus_window(3);
+    m.focus_window(2);
+    assert_eq!(m.remove(1), None);
+    assert_eq!(m.remove(2), Some(3));
+    assert_eq!(m.focused(), Some(3));
+    // Only a float is left: it takes focus.
+    let float = WinInfo { subrole: Some("AXDialog".into()), ..win(4, 40) };
+    m.update(world(&[float], None));
+    assert_eq!(m.remove(3), Some(4));
+    assert_eq!(m.remove(4), None);
+    assert_eq!(m.focused(), None);
+}
+
+#[test]
+fn switches_go_to_a_number_next_prev_or_back() {
+    let mut m = model();
+    let windows = [win(1, 10)];
+    m.update(world(&windows, None));
+    assert_eq!(m.switch(Go::Back), None);
+    assert_eq!(m.switch(Go::To(ws(1))), None);
+    assert_eq!(m.switch(Go::Next), Some(Switched { focus: None }));
+    assert_eq!(m.workspaces().focused(), ws(2));
+    assert_eq!(m.switch(Go::Back), Some(Switched { focus: Some(1) }));
+    assert_eq!(m.switch(Go::Prev), Some(Switched { focus: None }));
+    assert_eq!(m.workspaces().focused(), ws(8));
+    // 1 is parked, 8 has nothing to lay out.
+    let moves = m.moves(&windows, &BTreeSet::new());
+    assert_eq!((moves.hide, moves.place), (vec![1], vec![]));
+    // Back on 1 it comes back and is placed even where it was.
+    m.switch(Go::To(ws(1)));
+    let moves = m.moves(&windows, &BTreeSet::from([1]));
+    assert_eq!((moves.show, ids(&moves.place)), (vec![1], vec![1]));
+    // Without screens nothing switches.
+    let mut bare = model();
+    assert_eq!(bare.switch(Go::Next), None);
+}
+
+#[test]
+fn focus_moves_through_the_tree_and_across_screens() {
+    let mut m = model();
+    let windows = [win(1, 10), win(2, 20)];
+    m.update(world(&windows, None));
+    m.focus_window(1);
+    assert_eq!(m.focus_dir(Dir::Right), Some(2));
+    assert_eq!(m.focus_dir(Dir::Up), None);
+    // The DELL's workspace 3 is empty: its screen takes focus.
+    assert_eq!(m.focus_dir(Dir::Right), None);
+    assert_eq!((m.workspaces().focused(), m.focused()), (ws(3), None));
+    assert_eq!(m.focus_dir(Dir::Left), Some(2));
+    assert_eq!(m.workspaces().focused(), ws(1));
+}
+
+#[test]
+fn a_window_moves_to_the_display_that_way_and_keeps_focus() {
+    let mut m = model();
+    let float = WinInfo { subrole: Some("AXDialog".into()), ..win(2, 20) };
+    let big = WinInfo { frame: Rect { x: 0.0, y: 0.0, w: 3000.0, h: 500.0 }, ..float.clone() };
+    let windows = [win(1, 10), big];
+    assert_eq!(m.move_display(Dir::Right, &windows), None, "no focus");
+    m.update(world(&windows, None));
+    m.focus_window(1);
+    assert_eq!(m.move_display(Dir::Up, &windows), None, "no display that way");
+    assert_eq!(m.move_display(Dir::Right, &windows), Some(1));
+    assert_eq!((tiles(&m, 1), tiles(&m, 3)), (vec![], vec![1]));
+    assert_eq!((m.focused(), m.workspaces().focused()), (Some(1), ws(3)));
+    // A float keeps its size (no bigger than the screen), centred.
+    m.focus_dir(Dir::Left);
+    m.focus_window(2);
+    assert_eq!(m.move_display(Dir::Right, &windows), Some(2));
+    let moves = m.moves(&windows, &BTreeSet::new());
+    assert_eq!(moves.place[0], (2, Rect { x: 1000.0, y: 250.0, w: 2000.0, h: 500.0 }));
+    // A window winman does not report moves, nothing to place.
+    m.focus_window(1);
+    assert_eq!(m.move_display(Dir::Left, &[]), Some(1));
+    assert!(tiles(&m, 1).is_empty());
+}
+
+#[test]
+fn gather_brings_every_window_to_the_focused_workspace() {
+    let mut m = model();
+    let windows = [win(1, 10), win(2, 20)];
+    m.update(world(&windows, None));
+    m.switch(Go::To(ws(2)));
+    m.update(world(&[win(1, 10), win(2, 20), win(3, 30)], None));
+    assert_eq!(m.gather(&windows), 2);
+    assert_eq!(tiles(&m, 2), [3, 1, 2]);
+    assert_eq!(m.gather(&windows), 0);
+}
+
+#[test]
+fn a_window_that_refuses_its_frame_is_not_asked_again() {
+    let mut m = model();
+    let mut windows = vec![win(1, 10)];
+    m.update(world(&windows, None));
+    let moves = m.moves(&windows, &BTreeSet::new());
+    assert_eq!(moves.place, [(1, LAPTOP)]);
+    // It keeps a minimum width: asked once more after it moved, then left alone.
+    windows[0].frame = Rect { w: 1200.0, ..LAPTOP };
+    assert_eq!(ids(&m.moves(&windows, &BTreeSet::new()).place), [1]);
+    assert!(m.moves(&windows, &BTreeSet::new()).place.is_empty());
+    // The user drags it: it goes back.
+    windows[0].frame.x = 40.0;
+    assert_eq!(ids(&m.moves(&windows, &BTreeSet::new()).place), [1]);
+    windows[0].frame = LAPTOP;
+    m.moves(&windows, &BTreeSet::new());
+    assert!(m.moves(&windows, &BTreeSet::new()).place.is_empty());
+}
+
+#[test]
+fn stacked_screens_lose_the_bottom_pixel() {
+    let mut m = model();
+    let windows = [win(1, 10)];
+    let upper = Rect { y: -800.0, ..LAPTOP };
+    let stacked = vec![
+        Screen { id: 1, name: "Built-in".into(), built_in: true, area: LAPTOP },
+        Screen { id: 2, name: "DELL".into(), built_in: false, area: upper },
+    ];
+    m.update(World { screens: stacked, ..world(&windows, None) });
+    assert_eq!(m.moves(&windows, &BTreeSet::new()).place, [(1, Rect { h: 799.0, ..LAPTOP })]);
+    assert!(!super::stacked(&screens()));
+}
+
+#[test]
+fn new_pins_take_effect_on_reload() {
+    let mut m = model();
+    m.update(world(&[], None));
+    let mut pins: [Vec<Match>; COUNT] = Default::default();
+    pins[4] = vec![Match::parse("DELL")];
+    m.configure(pins, Rules::default());
+    assert_eq!(m.workspaces().home(ws(5)), Some(1));
+    m.switch(Go::To(ws(5)));
+    assert_eq!(m.workspaces().shown_on(1), Some(ws(5)));
+}

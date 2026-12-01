@@ -4,12 +4,13 @@
 use std::path::Path;
 use std::sync::Once;
 
+use super::workspace::Screen;
 use super::{ID, QUIT_WAIT, put_back};
 use crate::core::Event;
 use crate::core::store::Store;
 use crate::platform::winman::hide::{self, Batch};
 use crate::platform::winman::{self, WinId, WinInfo};
-use crate::platform::{Rect, app, events};
+use crate::platform::{Rect, app, events, screens, workspace};
 
 /// What the module reads from and does to the windows on screen.
 #[derive(Clone, Copy)]
@@ -35,6 +36,16 @@ pub struct Hooks {
     /// Put back every window in `tile_hidden` of the flick.db at this path, now.
     pub put_back: fn(&str),
     pub log: fn(&str),
+    /// The screens, main first, with their usable areas.
+    pub screens: fn() -> Vec<Screen>,
+    /// The frontmost app's pid.
+    pub front: fn() -> Option<i32>,
+    /// The left mouse button is down.
+    pub mouse_down: fn() -> bool,
+    /// Focus a window: raise it and activate its app (`winman::focus`).
+    pub focus: fn(WinId),
+    /// App `pid` is a regular (Dock) app (`workspace::is_regular`).
+    pub regular: fn(i32) -> bool,
 }
 
 pub const HOOKS: Hooks = Hooks {
@@ -51,7 +62,17 @@ pub const HOOKS: Hooks = Hooks {
     on_quit,
     put_back: put_back_at,
     log: |line| eprintln!("flick: {ID}: {line}"),
+    screens,
+    front: workspace::frontmost_pid,
+    mouse_down: events::left_mouse_down,
+    focus: winman::focus,
+    regular: workspace::is_regular,
 };
+
+fn screens() -> Vec<Screen> {
+    let screen = |s: screens::Screen| Screen { id: s.id, name: s.name, built_in: s.builtin, area: s.visible };
+    screens::all().into_iter().map(screen).collect()
+}
 
 fn changed() {
     events::post(Event::ModuleChanged { module: ID });

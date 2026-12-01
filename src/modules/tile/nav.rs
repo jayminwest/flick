@@ -128,6 +128,7 @@ pub fn neighbour<T: Tree>(t: &T, from: WinId, dir: Dir) -> Option<WinId> {
 
 /// The node window `from` joins with going `dir`: the neighbouring branch, which may be a
 /// container. `None` at the tree's edge.
+#[cfg_attr(not(test), expect(dead_code, reason = "tile's join command (flick-c2ea) calls it"))]
 pub fn join_target<T: Tree>(t: &T, from: WinId, dir: Dir) -> Option<T::Node> {
     sibling(t, t.leaf(from)?, dir)
 }

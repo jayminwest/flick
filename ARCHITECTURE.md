@@ -91,8 +91,9 @@ A panicking command returns `"<id>: command panicked"`. `items`, `direct`, `open
 `Err(text)`; do not panic.
 
 Registration order (the `modules!` list in `src/modules/mod.rs`) is significant. It sets root order for
-equal ranks, event order, and hotkey bind order. Hotkeys bind in the order launcher, desktop,
-switcher, window. When two bindings use the same spec, the later one fails with "bound twice".
+equal ranks, event order, and hotkey bind order. Hotkeys bind in the order launcher, tile,
+desktop, switcher, window, so a turned-on `tile` owns the Hyper window keys (flick-ac1d).
+When two bindings use the same spec, the later one fails with "bound twice".
 Binding `cmd+Tab` or `cmd+shift+Tab` turns off the macOS app switcher's shortcut while Flick
 holds it (`platform::hotkeys`, private `CGSSetSymbolicHotKeyEnabled`, as AltTab does); quit
 and SIGTERM turn it on again, a crash leaves it off until Flick starts again or logout.
@@ -283,7 +284,9 @@ Sources:
   waits, coalesced per kind, is killed and waits again when a user's call is queued, and
   posts only when it failed or warned), `tile` (winman's `on_change` after each drain, and
   each `winman::hide` batch once every app applied it; the module then drains winman and
-  reads its whole snapshot).
+  reads its whole snapshot, the screens, the frontmost app, the mouse button and, for a new
+  window, whether its app is regular (`rules::Facts::accessory`, flick-ee6687), and
+  reconciles; `DisplaysChanged` reconciles too).
 - `TaskChanged { task }` is the one link between `task` and `activity`, which never read
   each other's tables. Producer: the `task` module (`src/modules/tasks/`), with
   `events::post` on every start, switch and stop (launcher or CLI), at `Started` when a
@@ -725,8 +728,8 @@ writes a commented default (`DEFAULT_CONFIG`).
 - Every other top-level key, `[launcher]` aside, is a module table, `[<module id>]`. `Config::section(id)` returns
   `Ok(None)` for `enabled = false`, else a `Section` without the `enabled` key (empty if the
   table is missing). `enabled` that is not a boolean is an error. `Section::is_set` is true when
-  the table sets a key besides `enabled`. `modules::OPT_IN` (kota, llm, dictation, tile: KOTA,
-  the local models and the window manager) are registered only when it is true, so a bare `[<module id>]` header
+  the table sets a key besides `enabled`. `modules::OPT_IN` (tile, kota, llm, dictation: the
+  window manager, KOTA and the local models) are registered only when it is true, so a bare `[<module id>]` header
   turns nothing on and a Mac that never names them runs none of their code (flick-0c67). The
   registry keeps the ids the config leaves out (`Registry::off`): a verb to one answers
   `<id> is off: ...`, and `help` hides their topics. `help` is rebuilt on every reload
@@ -734,6 +737,13 @@ writes a commented default (`DEFAULT_CONFIG`).
   a machine: `[kota]` requires `machine`, `cwd` and `dash`. A driven instance also leaves out
   `modules::DRIVEN_OFF` (desktop, switcher, window, tile, keys, dictation, capture, flick), whatever
   the config says.
+- `[tile]` (flick-ac1d, `src/modules/tile/settings.rs`): `[[tile.workspaces]]` (at most 8,
+  in order, each `screens = [..]`: `built-in`, `main`, `secondary` or part of a display
+  name, first found wins, else the built-in screen; none: the focused screen), `[tile.pins]`
+  (bundle id = workspace 1-8 its new windows open on), `float` (bundle ids added to the
+  built-in floats) and `[tile.keys]` (action slug = hotkey spec, `""` unbinds; defaults are
+  Hyper+h/j/k/l, 1-8, n, p, Tab and arrows). Nothing else: no gaps, normalization options or
+  modes. A reload keeps every window's workspace and kind; new pins re-home the screens.
 - A module reads its table with `section.get::<Settings>()` into a private type. Give the type
   `#[derive(Default, Deserialize)]` and `#[serde(default)]`. Errors start with `[<id>]: `.
 - `LEGACY` in `src/config.rs` is the only place that knows the old flat keys:
@@ -832,8 +842,8 @@ Protocol: `src/core/control.rs`. Server: `src/control/`. Client: `src/cli/`.
   never restarts this Mac's services or reads its logs), `sys window` (a peer never pops
   the fleet window on this Mac or writes its snapshot), `ext open|call` (a peer never pops
   the launcher on an extension's view or makes this Mac run an extension with a request of
-  its choosing; `ext ls|refresh` stay allowed), `tile ws|restore` (a peer never hides or
-  moves this Mac's windows; `tile ls` stays allowed), and of `remote` only
+  its choosing; `ext ls|refresh` stay allowed), `tile ws|restore|focus|move-display` (a
+  peer never hides, moves or focuses this Mac's windows; `tile ls` stays allowed), and of `remote` only
   `remote status`. A table verb may be
   several words; it matches a prefix of the words after the module, so `message card press`
   is denied and `message card post` is not. `["events"]` needs `[remote] events = true`. Everything

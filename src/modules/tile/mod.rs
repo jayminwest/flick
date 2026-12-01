@@ -1,55 +1,53 @@
 //! tile: Flick's tiling window manager, replacing `AeroSpace` (plan pl-41fb). Opt-in
-//! (`modules::OPT_IN`): registered only when `[tile]` sets a key.
+//! (`modules::OPT_IN`): registered only when `[tile]` sets a key (`settings`).
 //!
-//! This is the spike (flick-d330), enough to judge speed and safety. Workspaces 1..N are flat
-//! lists of window ids (`spike`); new windows join the focused one. `tile ws N` puts N's
-//! windows back, then parks the old one's at a screen corner (`platform::winman::hide`), and
-//! logs how long until every app applied both. Crash safety: a window's row goes into
-//! `tile_hidden` (`store`) before it is parked and leaves once it is back. Quit (menu, `quit`,
-//! SIGTERM) and a reload that turns tile off put every parked window back. After a `kill -9`,
-//! `Started` keeps the rows whose window still exists and puts each back as winman reports
-//! it; any other window that turns up parked at a corner is centred on its screen. A parked
-//! window that winman's snapshot loses but the window server still has keeps its row the same
-//! and its workspace the same way: it returns still parked, and goes back to its old frame
-//! once its workspace is focused. Real platform calls sit behind
-//! `wire::Hooks`.
+//! Eight workspaces, each pinned to a screen (`workspace`), each a split tree of tiles
+//! (`tree`) laid out in its screen's area (`layout`), plus floats. winman reports every
+//! window; each change posts `ModuleChanged`, and `sync` catches up: `park` keeps the
+//! crash-safe record of parked windows, `reconcile` updates the model (rules, pins, focus
+//! from macOS) and says which windows to place, bring back and park. Hotkeys and verbs
+//! (`keys`) focus the window that way (`nav`), switch workspaces and move a window to
+//! another display. `tile ls` shows the trees (`ls`).
 //!
-//! Pure cores for the next steps, not wired in yet (flick-ac1d): the split tree of a workspace
-//! (`tree`) and the frames it gives its windows (`layout`), workspaces and screen pins
-//! (`workspace`), app pins and float rules (`rules`) and directional neighbours (`nav`).
+//! Hiding parks a window 1 px inside a screen corner (`platform::winman::hide`). Crash
+//! safety: a window's row goes into `tile_hidden` (`store`) before it is parked and leaves
+//! once it is back. Quit (menu, `quit`, SIGTERM) and a reload that turns tile off put every
+//! parked window back; after a `kill -9`, `Started` puts back the rows whose window still
+//! exists as winman reports it. Real platform calls sit behind `wire::Hooks`.
 
-#[cfg_attr(not(test), expect(dead_code, reason = "the tile module wires it in flick-ac1d"))]
+mod keys;
+#[cfg_attr(not(test), expect(dead_code, reason = "tile's prefix commands (flick-c2ea) use the rest"))]
 pub mod layout;
-#[cfg_attr(not(test), expect(dead_code, reason = "the tile module wires it in flick-ac1d"))]
+mod ls;
 pub mod nav;
-#[cfg_attr(not(test), expect(dead_code, reason = "the tile module wires it in flick-ac1d"))]
+mod park;
+mod reconcile;
 pub mod rules;
-mod spike;
+mod settings;
 mod store;
 #[cfg(test)]
 mod tests;
-#[cfg_attr(not(test), expect(dead_code, reason = "the tile module wires it in flick-ac1d"))]
+#[cfg_attr(not(test), expect(dead_code, reason = "tile's prefix commands (flick-c2ea) use the rest"))]
 pub mod tree;
 mod wire;
-#[cfg_attr(not(test), expect(dead_code, reason = "the tile module wires it in flick-ac1d"))]
+#[cfg_attr(not(test), expect(dead_code, reason = "tile's later steps use the rest"))]
 pub mod workspace;
 
 /// A window, by its window-server id: winman's `WinId`, which every part of tile uses.
 pub use crate::platform::winman::WinId;
 
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
-
-use serde::Deserialize;
-use serde_json::json;
 
 use crate::config::Section;
 use crate::core::store::Store;
-use crate::core::{Cx, Event, Module, unknown_verb};
+use crate::core::{Binding, Cx, Event, ListView, Module, unknown_verb};
 use crate::platform::Rect;
-use crate::platform::winman::hide::Batch;
 use crate::platform::winman::WinInfo;
-use spike::Spaces;
+use crate::platform::winman::hide::Batch;
+use keys::Action;
+use park::Parking;
+use reconcile::{Model, World};
 use store::{MIGRATIONS, Parked, TileStore};
 use wire::Hooks;
 
@@ -58,37 +56,19 @@ const NOT_RUNNING: &str = "tile: not running: Flick needs Accessibility permissi
 /// How long putting windows back at quit waits for their apps.
 const QUIT_WAIT: Duration = Duration::from_secs(2);
 
-/// The `[tile]` table.
-#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
-#[serde(default, deny_unknown_fields)]
-struct Settings {
-    /// Workspaces 1..=`workspaces`.
-    workspaces: u8,
-}
-
-impl Default for Settings {
-    fn default() -> Self {
-        Settings { workspaces: 8 }
-    }
-}
-
 pub struct Tile {
     hooks: Hooks,
-    spaces: Spaces,
+    model: Model,
+    parking: Parking,
+    /// `[tile.keys]`.
+    keys: BTreeMap<String, String>,
     /// `Started` arrived (a reload builds throwaway instances that never start).
     started: bool,
     /// winman runs: Accessibility permission was there at `Started`.
     running: bool,
     /// flick.db's path, for `Drop`; None for an in-memory store.
     db: Option<String>,
-    /// Windows this run parked, by id, as in `tile_hidden`; some may be missing from the
-    /// snapshot for a while.
-    parked: BTreeMap<WinId, Parked>,
-    /// Rows a killed Flick left whose window still exists but winman has not reported yet.
-    leftover: BTreeMap<WinId, Parked>,
-    /// Every window seen in a snapshot and not gone since.
-    seen: BTreeSet<WinId>,
-    /// The last switch, while its frame sets are out.
+    /// The last workspace switch, while its frame sets are out.
     switching: Option<Switching>,
 }
 
@@ -96,7 +76,14 @@ struct Switching {
     to: usize,
     at: Instant,
     windows: usize,
-    batches: [Batch; 2],
+    batches: Vec<Batch>,
+}
+
+/// What `apply` sent out.
+struct Applied {
+    batches: Vec<Batch>,
+    shown: usize,
+    hidden: usize,
 }
 
 impl Default for Tile {
@@ -120,15 +107,15 @@ impl Drop for Tile {
 
 impl Tile {
     fn new(hooks: Hooks) -> Tile {
+        let config = settings::Config::default();
         Tile {
             hooks,
-            spaces: Spaces::new(Settings::default().workspaces.into()),
+            model: Model::new(config.pins, config.rules),
+            parking: Parking::default(),
+            keys: config.keys,
             started: false,
             running: false,
             db: None,
-            parked: BTreeMap::new(),
-            leftover: BTreeMap::new(),
-            seen: BTreeSet::new(),
             switching: None,
         }
     }
@@ -152,7 +139,7 @@ impl Tile {
         if !live.is_empty() {
             self.log(&format!("putting back {} windows a previous run left parked", live.len()));
         }
-        self.leftover = live.into_iter().map(|r| (r.id, r)).collect();
+        self.parking.load(live);
         self.running = (self.hooks.start)();
         if !self.running {
             self.log("needs Accessibility permission; windows stay where they are");
@@ -161,204 +148,152 @@ impl Tile {
         self.sync(cx);
     }
 
+    fn world<'a>(&self, windows: &'a [WinInfo]) -> World<'a> {
+        World {
+            windows,
+            front: (self.hooks.front)(),
+            mouse_down: (self.hooks.mouse_down)(),
+            screens: (self.hooks.screens)(),
+            regular: self.hooks.regular,
+        }
+    }
+
     /// Catch up with winman's windows: forget closed ones, put back leftover and stray ones,
-    /// and add new ones to the focused workspace.
+    /// take in new ones and focus, then make the screen match.
     fn sync(&mut self, cx: &mut Cx) {
         let windows = (self.hooks.snapshot)();
-        let live: HashSet<WinId> = windows.iter().map(|w| w.id).collect();
-        let mut forget = vec![];
-        // The snapshot can miss a window for a while (AXWindows leaves out other Spaces'): a
-        // parked one keeps its row and its workspace, a leftover one its row, until it is back
-        // or really gone.
-        let exists = self.hooks.exists;
-        let mut closed: Vec<WinId> = self.leftover.keys().copied().collect();
-        closed.extend(self.parked.keys());
-        closed.retain(|id| !live.contains(id) && !exists(*id));
-        for &id in &closed {
-            self.leftover.remove(&id);
-            self.parked.remove(&id);
+        let up = self.parking.catch_up(&windows, self.hooks.exists, self.hooks.stray);        let mut focus = None;
+        for &id in &up.gone {
+            focus = self.model.remove(id).or(focus);
         }
-        let mut gone = closed.clone();
-        for id in self.seen.iter().copied().filter(|id| !live.contains(id)).collect::<Vec<_>>() {
-            self.seen.remove(&id);
-            if !self.parked.contains_key(&id) {
-                gone.push(id);
-            }
+        self.model.update(self.world(&windows));
+        if !up.moves.is_empty() {
+            (self.hooks.place)(&up.moves);
         }
-        for id in gone {
-            self.spaces.remove(id);
+        cx.store.parked_delete(&up.forget);
+        if let Err(e) = self.apply(&windows, cx) {
+            self.log(&e);
         }
-        forget.extend(closed);
-        let mut moves = vec![];
-        for w in &windows {
-            if !self.seen.insert(w.id) {
-                continue;
-            }
-            // A parked window back from a gap stays parked on its workspace.
-            if let Some(row) = self.leftover.remove(&w.id) {
-                moves.push((w.id, row.frame));
-                forget.push(w.id);
-            } else if !self.parked.contains_key(&w.id)
-                && let Some(frame) = (self.hooks.stray)(w.frame)
-            {
-                moves.push((w.id, frame));
-            }
-            if managed(w) {
-                self.spaces.add(w.id);
-            }
+        if let Some(w) = focus {
+            (self.hooks.focus)(w);
         }
-        // The focused workspace never has parked windows winman reports (a smaller
-        // `workspaces`, a switch or `restore` while one was missing moves them there).
-        for &id in self.spaces.windows(self.spaces.focused()).iter().filter(|id| live.contains(id)) {
-            if let Some(row) = self.parked.remove(&id) {
-                moves.push((id, row.frame));
-                forget.push(id);
-            }
-        }
-        if !moves.is_empty() {
-            (self.hooks.place)(&moves);
-        }
-        cx.store.parked_delete(&forget);
         self.report();
     }
 
-    /// `tile ws <n>`: put workspace n's windows back, then park the focused one's.
-    fn switch(&mut self, arg: &str, cx: &mut Cx) -> Result<String, String> {
-        let count = self.spaces.count();
-        let n = arg
-            .parse::<usize>()
-            .ok()
-            .filter(|n| (1..=count).contains(n))
-            .ok_or_else(|| format!("tile: ws: expected a workspace 1-{count}"))?;
+    /// Make the screen match the model: rows of windows to park first (an error parks
+    /// nothing and moves nothing), then bring back and place, then park.
+    fn apply(&mut self, windows: &[WinInfo], cx: &mut Cx) -> Result<Applied, String> {
+        let moves = self.model.moves(windows, &self.parking.ids());        let rows: Vec<Parked> = moves
+            .hide
+            .iter()
+            .filter_map(|id| windows.iter().find(|w| w.id == *id))
+            .map(|w| Parked { id: w.id, pid: w.app.pid, bundle_id: w.app.bundle_id.clone(), frame: w.frame })
+            .collect();
+        cx.store.parked_put(&rows)?;
+        let mut place = moves.place;
+        for &id in &moves.show {
+            let row = self.parking.unpark(id);
+            if let Some(r) = row.filter(|_| !place.iter().any(|(p, _)| *p == id)) {
+                place.push((id, r.frame));
+            }
+        }
+        cx.store.parked_delete(&moves.show);
+        let hide: Vec<(WinId, Rect)> = rows.iter().map(|r| (r.id, r.frame)).collect();
+        let mut batches = vec![];
+        if !place.is_empty() {
+            batches.push((self.hooks.place)(&place));
+        }
+        if !hide.is_empty() {
+            batches.push((self.hooks.hide)(&hide));
+        }
+        self.parking.park(rows);
+        Ok(Applied { batches, shown: moves.show.len(), hidden: hide.len() })
+    }
+
+    /// Run a hotkey's or verb's action, then make the screen match. A failed row write
+    /// undoes it.
+    fn act(&mut self, action: Action, cx: &mut Cx) -> Result<String, String> {
         if !self.running {
             return Err(NOT_RUNNING.into());
         }
         let at = Instant::now();
-        let windows: BTreeMap<WinId, WinInfo> =
-            (self.hooks.snapshot)().into_iter().map(|w| (w.id, w)).collect();
-        let from = self.spaces.focused();
-        let Some(switch) = self.spaces.switch(n - 1) else {
-            return Ok(format!("workspace {n}"));
+        let windows = (self.hooks.snapshot)();
+        let before = self.model.clone();
+        let (said, focus, switched) = match action {
+            Action::Focus(dir) => match self.model.focus_dir(dir) {
+                Some(w) => (format!("focused {w}"), Some(w), false),
+                None => ("no window that way".into(), None, false),
+            },
+            Action::Workspace(go) => match self.model.switch(go) {
+                Some(s) => (String::new(), s.focus, true),
+                None => (String::new(), None, false),
+            },
+            Action::MoveDisplay(dir) => match self.model.move_display(dir, &windows) {
+                Some(w) => (format!("moved {w}"), Some(w), false),
+                None => ("no window or no display that way".into(), None, false),
+            },
         };
-        let rows: Vec<Parked> = switch
-            .hide
-            .iter()
-            .filter_map(|id| windows.get(id))
-            .filter(|w| !w.minimized && !w.fullscreen && !self.parked.contains_key(&w.id))
-            .map(|w| Parked {
-                id: w.id,
-                pid: w.app.pid,
-                bundle_id: w.app.bundle_id.clone(),
-                frame: w.frame,
-            })
-            .collect();
-        if let Err(e) = cx.store.parked_put(&rows) {
-            self.spaces.switch(from);
-            return Err(e);
+        let applied = self.apply(&windows, cx).inspect_err(|_| self.model = before)?;
+        if let Some(w) = focus {
+            (self.hooks.focus)(w);
         }
-        // A parked window winman does not report stays parked: its row puts it back when it
-        // returns (flick-cb18).
-        let show: Vec<(WinId, Rect)> = switch
-            .show
-            .iter()
-            .filter(|id| windows.contains_key(id))
-            .filter_map(|id| self.parked.remove(id))
-            .map(|r| (r.id, r.frame))
-            .collect();
-        let shown = (self.hooks.place)(&show);
-        cx.store.parked_delete(&show.iter().map(|&(id, _)| id).collect::<Vec<_>>());
-        let hide: Vec<(WinId, Rect)> = rows.iter().map(|r| (r.id, r.frame)).collect();
-        let hidden = (self.hooks.hide)(&hide);
-        self.parked.extend(rows.into_iter().map(|r| (r.id, r)));
-        let windows = show.len() + hide.len();
-        self.switching = Some(Switching { to: n, at, windows, batches: [shown, hidden] });
-        self.report();
-        Ok(format!("workspace {n}: {} shown, {} hidden", show.len(), hide.len()))
+        let n = self.model.workspaces().focused().number();
+        if !matches!(action, Action::Workspace(_)) {
+            return Ok(said);
+        }
+        if switched {
+            let windows = applied.shown + applied.hidden;
+            self.switching = Some(Switching { to: n, at, windows, batches: applied.batches });
+            self.report();
+            return Ok(format!("workspace {n}: {} shown, {} hidden", applied.shown, applied.hidden));
+        }
+        Ok(format!("workspace {n}"))
     }
 
     /// Log the last switch's time once every app applied its frame sets.
     fn report(&mut self) {
         let Some(s) = &self.switching else { return };
-        let [Some(a), Some(b)] = s.batches.each_ref().map(Batch::finished) else { return };
-        let ms = a.max(b).saturating_duration_since(s.at).as_millis();
+        let Some(done) = s.batches.iter().map(Batch::finished).collect::<Option<Vec<_>>>() else {
+            return;
+        };
+        let end = done.into_iter().max().unwrap_or(s.at);
+        let ms = end.saturating_duration_since(s.at).as_millis();
         self.log(&format!("ws {}: {} windows in {ms} ms", s.to, s.windows));
         self.switching = None;
     }
 
-    /// `tile restore`: put every parked window back now, all on the focused workspace. One
+    /// `tile restore`: every window onto the focused workspace, back from its corner. One
     /// winman does not report keeps its row and goes back when it returns (flick-cb18).
     fn restore(&mut self, cx: &mut Cx) -> Result<String, String> {
         if !self.running {
             return Err(NOT_RUNNING.into());
         }
-        let live: HashSet<WinId> = (self.hooks.snapshot)().iter().map(|w| w.id).collect();
-        let frames: Vec<(WinId, Rect)> = self
-            .parked
-            .values()
-            .filter(|r| live.contains(&r.id))
-            .map(|r| (r.id, r.frame))
-            .collect();
-        (self.hooks.place)(&frames);
-        let back: Vec<WinId> = frames.iter().map(|&(id, _)| id).collect();
-        for id in &back {
-            self.parked.remove(id);
-        }
-        cx.store.parked_delete(&back);
-        self.spaces.gather();
-        Ok(format!("put back {} windows", frames.len()))
+        let windows = (self.hooks.snapshot)();
+        self.model.gather(&windows);
+        let applied = self.apply(&windows, cx)?;
+        Ok(format!("put back {} windows", applied.shown))
     }
 
-    /// `tile ls [--json]`: every window winman knows, by workspace.
+    /// `tile ls [--json]`.
     fn ls(&self, json: bool) -> Result<String, String> {
         if !self.running {
             return Err(NOT_RUNNING.into());
         }
-        let mut windows = (self.hooks.snapshot)();
-        let ws = |w: &WinInfo| self.spaces.of(w.id).map(|i| i + 1);
-        windows.sort_by_key(|w| (ws(w).is_none(), ws(w), w.id));
-        if json {
-            let rows: Vec<_> = windows
-                .iter()
-                .map(|w| {
-                    let f = w.frame;
-                    json!({
-                        "workspace": ws(w), "id": w.id, "pid": w.app.pid,
-                        "app": w.app.bundle_id, "title": w.title,
-                        "frame": { "x": f.x, "y": f.y, "w": f.w, "h": f.h },
-                        "parked": self.parked.contains_key(&w.id),
-                    })
-                })
-                .collect();
-            return Ok(serde_json::Value::from(rows).to_string());
-        }
-        let focused = self.spaces.focused() + 1;
-        let line = |w: &WinInfo| {
-            let n = ws(w);
-            let mark = if n == Some(focused) { "*" } else { " " };
-            let n = n.map_or_else(|| "-".to_string(), |n| n.to_string());
-            let app = w.app.bundle_id.clone().unwrap_or_else(|| format!("pid {}", w.app.pid));
-            let f = w.frame;
-            let parked = if self.parked.contains_key(&w.id) { " parked" } else { "" };
-            format!(
-                "{n}{mark} {:>6}  {app}  {:.0},{:.0} {:.0}x{:.0}{parked}  {}",
-                w.id, f.x, f.y, f.w, f.h, w.title
-            )
-        };
-        let lines: Vec<String> = windows.iter().map(line).collect();
-        Ok(if lines.is_empty() { "no windows".into() } else { lines.join("\n") })
+        let windows = (self.hooks.snapshot)();
+        let parked = self.parking.ids();
+        Ok(if json {
+            ls::json(&self.model, &windows, &parked)
+        } else {
+            ls::text(&self.model, &windows, &parked)
+        })
     }
-}
-
-/// Windows that join workspaces: standard windows, not dialogs, panels or sheets.
-fn managed(w: &WinInfo) -> bool {
-    w.subrole.as_deref() == Some("AXStandardWindow")
 }
 
 /// Put every window `store` lists that winman knows back at its saved frame and wait at most
 /// `wait` for its apps, then forget those rows. When an app does not answer in time
 /// every row stays, for the next start. Runs at quit and when a reload turns tile off.
 fn put_back(store: &Store, hooks: &Hooks, wait: Duration) {
-    let known: HashSet<WinId> = (hooks.snapshot)().iter().map(|w| w.id).collect();
+    let known: Vec<WinId> = (hooks.snapshot)().iter().map(|w| w.id).collect();
     let frames: Vec<(WinId, Rect)> = store
         .parked_all()
         .into_iter()
@@ -385,11 +320,9 @@ impl Module for Tile {
     }
 
     fn configure(&mut self, table: &Section) -> Result<(), String> {
-        let settings: Settings = table.get()?;
-        if !(1..=9).contains(&settings.workspaces) {
-            return Err("[tile] workspaces: must be 1-9".into());
-        }
-        self.spaces.resize(settings.workspaces.into());
+        let config = settings::parse(table)?;
+        self.model.configure(config.pins, config.rules);
+        self.keys = config.keys;
         Ok(())
     }
 
@@ -400,22 +333,40 @@ impl Module for Tile {
                 (self.hooks.drain)();
                 self.sync(cx);
             }
+            Event::DisplaysChanged if self.running => self.sync(cx),
             _ => {}
         }
         false
+    }
+
+    /// Hyper+h/j/k/l, 1-8, n, p, Tab and arrows, each overridable in `[tile.keys]`.
+    fn hotkeys(&self) -> Vec<Binding> {
+        keys::bindings(&self.keys)
+    }
+
+    fn hotkey(&mut self, key: &str, cx: &mut Cx) -> Option<ListView> {
+        if let Some(action) = Action::from_slug(key)
+            && let Err(e) = self.act(action, cx)
+        {
+            self.log(&e);
+        }
+        None
     }
 
     /// `--json` (`cx.json`) makes `ls` answer with a JSON array.
     fn command(&mut self, args: &[String], cx: &mut Cx) -> Result<String, String> {
         match args {
             [v] if v == "ls" => self.ls(cx.json),
-            [v, n] if v == "ws" => self.switch(n, cx),
             [v] if v == "restore" => self.restore(cx),
+            [v, d] if v == "focus" => self.act(Action::Focus(keys::dir(d)?), cx),
+            [v, n] if v == "ws" => self.act(Action::Workspace(keys::go(n)?), cx),
+            [v, d] if v == "move-display" => self.act(Action::MoveDisplay(keys::dir(d)?), cx),
             _ => Err(unknown_verb(ID, args)),
         }
     }
 
     fn verbs(&self) -> &'static str {
-        "tile ls [--json] | tile ws <n> | tile restore"
+        "tile ls [--json] | tile focus <dir> | tile ws <n|next|prev|back> | \
+         tile move-display <dir> | tile restore"
     }
 }

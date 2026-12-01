@@ -34,12 +34,14 @@ macro_rules! modules {
 }
 
 // Order matters twice: root items keep it for equal ranks (apps, window commands,
-// quicklinks, builtins), and hotkeys bind in it (desktop toggle, window switcher, then
-// window keys). Item ids feed the `usage` table, so their format is pinned by
+// quicklinks, builtins), and hotkeys bind in it (tile's Hyper window keys, desktop toggle,
+// window switcher, then window keys: a window key on a spec tile took is reported as bound
+// twice). Item ids feed the `usage` table, so their format is pinned by
 // `crate::characterization`.
 modules! {
     fn add_all(m, apps, config) {
         pub mod apps => "app", || apps::Apps::new(apps);
+        mod tile => "tile", tile::Tile::default;
         mod desktop => "desktop", desktop::Desktop::default;
         pub mod switcher => "switcher", switcher::Switcher::default;
         pub mod windows => "window", windows::Windows::default;
@@ -62,14 +64,13 @@ modules! {
         mod feedback => "feedback", feedback::Feedback::default;
         mod message => "message", message::Inbox::default;
         mod remote => "remote", || remote::Remote::new(crate::control::net::HOOKS);
-        mod tile => "tile", tile::Tile::default;
         mod help => "help", || help::Help::new(opt_in_off(config));
     }
 }
 
 /// Modules registered only when their table sets a key: they talk to KOTA, run models or
 /// move every window, which a Mac must ask for (flick-0c67).
-pub const OPT_IN: [&str; 4] = ["kota", "llm", "dictation", "tile"];
+pub const OPT_IN: [&str; 4] = ["tile", "kota", "llm", "dictation"];
 
 /// Modules a driven instance (`flick --drive`) leaves out whatever its config says, because
 /// they act on the real desktop or hardware: `desktop`, `switcher` and `window` move,
@@ -264,7 +265,7 @@ pub fn opt_in_config() -> String {
     let on = |id: &str| match id {
         "kota" => "[kota]\nmachine = \"m\"\ncwd = \"/k\"\ndash = \"http://m:1\"\npoll_secs = 0",
         "llm" => "[llm]\nhistory = true",
-        "tile" => "[tile]\nworkspaces = 8",
+        "tile" => "[tile]\nfloat = []",
         _ => "[dictation]\nengine = \"whisper\"",
     };
     OPT_IN.map(on).join("\n")

@@ -33,7 +33,7 @@ name = "Projects"
 url = "~/Projects"
 ```
 
-Each module reads its own table: `app`, `desktop`, `switcher`, `window`, `quicklink`, `script`, `ext`, `builtin`, `clip`, `activity`, `herdr`, `kota`, `llm`, `sys`, `task`, `keys`, `dictation`, `capture`, `feedback`, `message`, `snippet`, `flick`, `remote`, `help`. Set `enabled = false` in a table to turn that module off. Three modules are opt-in: `kota`, `llm` and `dictation` (KOTA and the local models). Flick registers them only when their table sets a key, so a Mac whose config never names them runs none of their code and shows no item, hotkey, help topic or verb of theirs. `[launcher]` is the launcher's own table (see [Launcher appearance](#launcher-appearance)). Config files from older versions keep working: the flat keys `windows_hotkey`, `desktop_toggle`, `[window_keys]` and `[[quicklinks]]` still apply.
+Each module reads its own table: `app`, `desktop`, `switcher`, `window`, `quicklink`, `script`, `ext`, `builtin`, `clip`, `activity`, `herdr`, `kota`, `llm`, `sys`, `task`, `keys`, `dictation`, `capture`, `feedback`, `message`, `snippet`, `flick`, `remote`, `tile`, `help`. Set `enabled = false` in a table to turn that module off. Four modules are opt-in: `tile` (the tiling window manager), `kota`, `llm` and `dictation` (KOTA and the local models). Flick registers them only when their table sets a key, so a Mac whose config never names them runs none of their code and shows no item, hotkey, help topic or verb of theirs. `[launcher]` is the launcher's own table (see [Launcher appearance](#launcher-appearance)). Config files from older versions keep working: the flat keys `windows_hotkey`, `desktop_toggle`, `[window_keys]` and `[[quicklinks]]` still apply.
 
 ## Per-host overlay
 
@@ -101,6 +101,31 @@ home-manager can link config.toml and the overlay into the read-only Nix store. 
 
 - An out-of-store link (`config.lib.file.mkOutOfStoreSymlink`) ends at a writable file, such as the copy in your dotfiles. **Open Flick Config** opens that file, and quicklink edits write it.
 - A file built into the store (`source = ./config.toml`) is read-only. A quicklink edit fails and says so: `<path>: not edited, it links to /nix/store/... in the read-only Nix store; edit the file your Nix (home-manager) config builds it from, rebuild, then run Reload Flick Config`. **Open Flick Config** still opens the file, and the launcher footer says that it is read-only.
+
+## Tiling
+
+`[tile]` turns on Flick's tiling window manager once it sets a key. It needs Accessibility. Eight workspaces each hold a tree of tiles on their screen; dialogs, Flick's panels and System Settings float. When tile is on it owns the Hyper window keys, so leave `[window.keys]` off those specs.
+
+```toml
+[tile]
+float = ["com.apple.calculator"]     # also float these apps
+
+[[tile.workspaces]]                  # workspace 1
+screens = ["built-in"]
+[[tile.workspaces]]                  # 2
+screens = ["built-in"]
+[[tile.workspaces]]                  # 3: the DELL, else the other of two screens
+screens = ["DELL", "secondary"]
+
+[tile.pins]                          # new windows of these apps open there
+"com.tinyspeck.slackmacgap" = 5
+"com.spotify.client" = 6
+
+[tile.keys]                          # override or unbind ("") a default hotkey
+ws-back = "cmd+ctrl+alt+shift+Tab"
+```
+
+Default hotkeys, on Hyper: H/J/K/L focus the window that way (across to the next screen at the edge), 1-8 a workspace, N/P the next or previous one, Tab the last one, arrows move the focused window to the display that way. From a shell: `flick tile focus <left|down|up|right>`, `flick tile ws <1-8|next|prev|back>`, `flick tile move-display <dir>`, `flick tile ls [--json]` (each workspace's tree) and `flick tile restore` (every window back on the focused workspace). Peers may only use `ls`.
 
 ## Launcher appearance
 
