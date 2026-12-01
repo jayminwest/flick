@@ -47,8 +47,9 @@ fn topics_list_every_feature_in_order_and_search() {
     let all = view(&mut h, "topics", "");
     assert_eq!(all.len(), TOPICS.len());
     assert_eq!(all[0].id.as_str(), "help:topic/launcher");
-    assert_eq!(all[8].id.as_str(), "help:topic/draw");
-    assert_eq!(all[8].verb, "Show Keys");
+    assert_eq!(all[3].id.as_str(), "help:topic/tile");
+    assert_eq!(all[9].id.as_str(), "help:topic/draw");
+    assert_eq!(all[9].verb, "Show Keys");
     assert_eq!(all[0].verb, "Open Docs");
     let draw = view(&mut h, "topics", "draw");
     assert_eq!(draw[0].title, "Draw on Screen");
@@ -109,13 +110,13 @@ fn unknown_rows_rank_last() {
 
 #[test]
 fn topics_of_modules_that_are_off_are_hidden() {
-    let mut h = Help { off: vec!["kota", "llm", "dictation"], ..help() };
+    let mut h = Help { off: vec!["tile", "kota", "llm", "dictation"], ..help() };
     let slugs = |items: &[Item]| items.iter().map(|i| i.id.key().trim_start_matches(TOPIC).to_string()).collect::<Vec<_>>();
     let shown = slugs(&view(&mut h, "topics", ""));
-    for gone in ["kota", "chat", "llm", "dictation"] {
+    for gone in ["tile", "kota", "chat", "llm", "dictation"] {
         assert!(!shown.iter().any(|s| s == gone), "{gone} in {shown:?}");
     }
-    assert!(shown.iter().any(|s| s == "message") && shown.len() == TOPICS.len() - 4);
+    assert!(shown.iter().any(|s| s == "message") && shown.len() == TOPICS.len() - 5);
     let keywords = test_cx("", |cx| h.items(cx))[0].keywords.join(" ");
     assert!(!keywords.contains("KOTA") && !keywords.contains("Local Model"), "{keywords}");
     assert!(test_cx("", |cx| h.actions(&id("topic/kota"), cx)).is_empty());
