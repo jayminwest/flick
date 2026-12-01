@@ -170,8 +170,10 @@ impl Tile {
         let windows = (self.hooks.snapshot)();
         let up = self.parking.catch_up(&windows, self.hooks.exists, self.hooks.stray);
         let live = |id| windows.iter().any(|w| w.id == id);
+        let gone = self.suspend.forget(up.gone, live, Instant::now());
+        let fresh: Vec<&WinInfo> = windows.iter().filter(|w| up.fresh.contains(&w.id)).collect();
         let mut focus = None;
-        for id in self.suspend.forget(up.gone, live, Instant::now()) {
+        for id in self.model.take_over_tabs(&gone, &fresh, self.hooks.regular) {
             focus = self.model.remove(id).or(focus);
         }
         self.model.update(self.world(&windows));
@@ -350,6 +352,8 @@ impl Module for Tile {
                     (self.hooks.hide)(&again);
                 }
             }
+            // After a reload `configure` ran: windows whose kind the new rules change move now.
+            Event::Reloaded if self.running => self.sync(cx),
             // An unlock or a wake catches up.
             e @ (Event::Locked | Event::Unlocked | Event::Sleep | Event::Wake)
                 if self.suspend.follow(&e, Instant::now()) && self.running =>

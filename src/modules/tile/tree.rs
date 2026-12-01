@@ -253,6 +253,29 @@ impl Tree {
         true
     }
 
+    /// Give `old`'s leaf to `new`, with its weight, focus and zoom (a native tab took over
+    /// `old`'s window id). False unless `old` is in the tree and `new` is not.
+    pub fn rename(&mut self, old: WinId, new: WinId) -> bool {
+        fn relabel(c: &mut Container, old: WinId, new: WinId) {
+            for child in &mut c.children {
+                match &mut child.node {
+                    Node::Window(w) if *w == old => *w = new,
+                    Node::Window(_) => {}
+                    Node::Split(inner) => relabel(inner, old, new),
+                }
+            }
+        }
+        if !self.contains(old) || self.contains(new) {
+            return false;
+        }
+        relabel(&mut self.root, old, new);
+        self.recent.iter_mut().filter(|w| **w == old).for_each(|w| *w = new);
+        if self.zoom == Some(old) {
+            self.zoom = Some(new);
+        }
+        true
+    }
+
     fn normalize(&mut self) {
         let mut seen = vec![];
         flatten(&mut self.root, &mut seen);

@@ -179,6 +179,24 @@ fn swap_exchanges_windows_and_slots_keep_their_weights() {
 }
 
 #[test]
+fn rename_gives_a_slot_its_weight_focus_and_zoom_to_another_window() {
+    let mut t = tree(Orientation::H, vec![win(1), weighted(2.0, v(vec![win(2), win(3)]))]);
+    t.focus(3);
+    t.focus(1);
+    t.toggle_zoom(3);
+    assert!(t.rename(3, 7));
+    assert_eq!(shape(&t), "h[1 v[2 7]]");
+    assert!(close(&weights(t.root()), &[1.0, 2.0]));
+    assert_eq!(t.zoomed(), Some(7));
+    t.remove(1);
+    assert_eq!(t.recent_child(t.container(&[]).unwrap()), 1, "7 was focused before 1");
+    assert!(t.rename(2, 8));
+    assert_eq!(t.zoomed(), Some(7));
+    assert!(!t.rename(9, 10), "not in the tree");
+    assert!(!t.rename(8, 7), "already in the tree");
+}
+
+#[test]
 fn join_nests_a_window_with_its_neighbour() {
     let three = || tree(Orientation::H, vec![win(1), win(2), win(3)]);
     let mut t = three();
