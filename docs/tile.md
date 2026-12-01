@@ -51,7 +51,7 @@ ws-back = "cmd+ctrl+alt+shift+Tab"
 - `float`: bundle ids whose windows always float.
 - `[tile.keys]`: action = hotkey spec, `""` unbinds. Actions: `focus-left|down|up|right`,
   `ws-1` ... `ws-8`, `ws-next`, `ws-prev`, `ws-back`, `move-display-left|down|up|right`,
-  `prefix`. The prefix and resize keys are fixed.
+  `prefix`, `show-keys`, `show-windows`. The prefix and resize keys are fixed.
 
 There are no gaps, no layout options and no modes to set. Every option with its default is in
 [`config.example.toml`](../config.example.toml).
@@ -68,15 +68,17 @@ On Hyper (Caps Lock held):
 | Tab | The workspace before this one |
 | Arrows | Move the focused window to the display that way; focus follows (a float keeps its size, centred there) |
 | ; | The prefix (below) |
+| / | **Tile Keys**: every tile key as bound now, `[tile.keys]` overrides included |
+| W | **Tile Windows**: every window tile manages, by workspace; type to filter, ↵ on a window shows its workspace and focuses it, ↵ on a workspace row shows that workspace |
 
 Hyper+; is the prefix: press one more key (Caps Lock may stay held), or Esc to cancel. It also
 ends after 5 s. It acts on the focused window:
 
 | Key | Does |
 | --- | --- |
-| H/J/K/L (also with Ctrl) | Swap the window with the one that way |
+| H/J/K/L (also with Ctrl) | Swap the window with the one that way; at the edge, with the one on the screen that way (or onto that screen's workspace when it has no tiles) |
 | Shift+H/J/K/L | Join it with the window that way in a new split (release Caps Lock first) |
-| 1-8 | Send the window to that workspace; focus stays here |
+| 1-8 | Send the window to that workspace; focus stays here (a float is centred on that workspace's screen, also while it is hidden) |
 | S / T | Stack (one window over the others) / tiles; again flips the orientation |
 | Z | Zoom: the window takes the whole workspace; again gives its tile back |
 | F | Float, or tile again |
@@ -185,6 +187,12 @@ Prefix and resize
 - [ ] Every prefix key (H/J/K/L, Ctrl+H/J/K/L, Shift+H/J/K/L, 1-8, S, T, Z, F, X, =, Backspace, R), with Caps Lock held and with it released after Hyper+;.
 - [ ] The prefix ends by itself after 5 s; Esc cancels it.
 - [ ] Resize mode (prefix R) stays on until Esc or Enter.
+- [ ] Prefix H/L at a screen edge swaps with the window on the next screen (or moves onto it when its workspace is empty).
+- [ ] Prefix 1-8 on a float to a hidden workspace on another screen: shown later, it is centred on that screen.
+
+Views
+- [ ] Hyper+/ shows Tile Keys with the keys as bound (try a `[tile.keys]` override and reload).
+- [ ] Hyper+W shows Tile Windows by workspace; ↵ on a window of a hidden workspace shows it and focuses the window.
 - [ ] Prefix X on a window with unsaved changes: the app asks to save; nothing else closes.
 
 Config reload

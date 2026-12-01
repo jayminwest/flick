@@ -1,5 +1,5 @@
 //! What each tile action does to the model: focus, workspace and display moves, and the
-//! prefix commands on the focused window (flick-c2ea): swap, join, send to a workspace,
+//! prefix commands on the focused window (flick-c2ea): swap (across screens at the edge), join, send to a workspace,
 //! stack/tiles, zoom, float, close, balance, reset, and resize mode's steps (flick-85f1).
 //! Pure Rust over `Model`: the caller makes the screen match (`Model::moves`) and does
 //! what `Done` says.
@@ -12,6 +12,7 @@ use super::reconcile::{Model, centred, frame, stacked};
 use super::rules::Kind;
 use super::tree::Layout;
 use super::workspace::Ws;
+use crate::platform::Rect;
 use crate::platform::winman::WinInfo;
 
 /// What an action did, for the caller to finish.
@@ -25,6 +26,15 @@ pub struct Done {
     pub switched: bool,
     /// The window to close.
     pub close: Option<WinId>,
+}
+
+/// What a swap did.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Swapped {
+    /// Traded places with this window.
+    With(WinId),
+    /// Moved onto this workspace, which had no tiles.
+    Moved(Ws),
 }
 
 impl Done {
@@ -50,7 +60,7 @@ pub fn run(m: &mut Model, action: Action, windows: &[WinInfo]) -> Done {
             Some(w) => Done { focus: Some(w), ..Done::said(format!("moved {w}")) },
             None => Done::said("no window or no display that way"),
         },
-        Action::Arm(_) => Done::default(),
+        Action::Arm(_) | Action::Show(_) => Done::default(),
         Action::Balance => {
             m.balance();
             Done::said(format!("balanced workspace {n}"))
@@ -67,7 +77,10 @@ pub fn run(m: &mut Model, action: Action, windows: &[WinInfo]) -> Done {
 fn on_window(m: &mut Model, action: Action, windows: &[WinInfo]) -> Done {
     let Some(w) = m.here() else { return Done::said("no focused window") };
     let said = match action {
-        Action::Swap(dir) => m.swap(dir).map(|o| format!("swapped {w} with {o}")),
+        Action::Swap(dir) => m.swap(dir, windows).map(|s| match s {
+            Swapped::With(o) => format!("swapped {w} with {o}"),
+            Swapped::Moved(to) => format!("moved {w} to workspace {}", to.number()),
+        }),
         Action::Join(dir) => m.join(dir).then(|| format!("joined {w}")),
         Action::Send(to) => {
             let n = to.number();
@@ -99,12 +112,28 @@ impl Model {
         self.here().filter(|w| self.tree(ws).contains(*w)).map(|w| (w, ws))
     }
 
-    /// Swap the focused tile with its neighbour `dir`; returns the neighbour.
-    pub fn swap(&mut self, dir: Dir) -> Option<WinId> {
+    /// Swap the focused tile with its neighbour `dir`. At the tree's edge it crosses to the
+    /// screen that way, as focus does (flick-293547): it trades places with the window focus
+    /// would enter there, or moves onto that screen's workspace when it has no tiles; focus
+    /// follows it.
+    pub fn swap(&mut self, dir: Dir, windows: &[WinInfo]) -> Option<Swapped> {
         let (w, ws) = self.focused_tile()?;
-        let other = nav::neighbour(self.tree(ws), w, dir)?;
-        self.tree_mut(ws).swap(w, other);
-        Some(other)
+        if let Some(other) = nav::neighbour(self.tree(ws), w, dir) {
+            self.tree_mut(ws).swap(w, other);
+            return Some(Swapped::With(other));
+        }
+        let areas: Vec<Rect> = self.ws.screens().iter().map(|s| s.area).collect();
+        let to = nav::screen_toward(&areas, self.ws.focused_screen()?, dir)?;
+        let there = self.ws.shown_on(to)?;
+        let Some(other) = nav::entry(self.tree(there), dir) else {
+            return self.move_display(dir, windows).map(|_| Swapped::Moved(there));
+        };
+        self.tree_mut(ws).rename(w, other);
+        self.tree_mut(there).rename(other, w);
+        self.ws.put(w, there);
+        self.ws.put(other, ws);
+        self.focus_window(w);
+        Some(Swapped::With(other))
     }
 
     /// Nest the focused tile with its neighbouring branch `dir` in a new split.
@@ -114,8 +143,9 @@ impl Model {
     }
 
     /// Send the focused window to workspace `to`; focus stays on this workspace, on the
-    /// window focused before it. A float sent to a workspace on another screen is centred
-    /// there. Returns the window sent; `None` when it is already there.
+    /// window focused before it. A float is centred on its new workspace's screen: the one
+    /// it shows on, else the one it is pinned to (flick-c67f4e); an unpinned hidden workspace
+    /// keeps its frame. Returns the window sent; `None` when it is already there.
     pub fn send(&mut self, to: Ws, windows: &[WinInfo]) -> Option<WinId> {
         let w = self.here()?;
         let from = self.ws.focused();
@@ -125,7 +155,7 @@ impl Model {
         self.tree_mut(from).remove(w);
         self.ws.put(w, to);
         let info = windows.iter().find(|i| i.id == w);
-        match (self.kind(w), info, self.ws.screen_of(to)) {
+        match (self.kind(w), info, self.ws.screen_of(to).or_else(|| self.ws.home(to))) {
             (Some(Kind::Tile), Some(info), _) => self.retile(info),
             (_, Some(info), Some(i)) => {
                 let area = self.ws.screens()[i].area;

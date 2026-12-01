@@ -51,6 +51,8 @@ pub struct Hooks {
     pub close: fn(WinId),
     /// App `pid` is a regular (Dock) app (`workspace::is_regular`).
     pub regular: fn(i32) -> bool,
+    /// App `pid`'s name, empty when it is gone (`workspace::app_identity`).
+    pub app_name: fn(i32) -> String,
 }
 
 pub const HOOKS: Hooks = Hooks {
@@ -72,6 +74,7 @@ pub const HOOKS: Hooks = Hooks {
     focus: winman::focus,
     close: winman::close,
     regular: workspace::is_regular,
+    app_name: |pid| workspace::app_identity(pid).map(|(_, name)| name).unwrap_or_default(),
 };
 
 fn screens() -> Vec<Screen> {

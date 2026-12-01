@@ -126,16 +126,6 @@ pub fn neighbour<T: Tree>(t: &T, from: WinId, dir: Dir) -> Option<WinId> {
     leaf_at(t, sibling(t, t.leaf(from)?, dir)?, dir.opposite())
 }
 
-/// The node window `from` joins with going `dir`: the neighbouring branch, which may be a
-/// container. `None` at the tree's edge.
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "tests pin it to tree::Tree::join, which finds the same node itself")
-)]
-pub fn join_target<T: Tree>(t: &T, from: WinId, dir: Dir) -> Option<T::Node> {
-    sibling(t, t.leaf(from)?, dir)
-}
-
 /// The window focus enters tree `t` at when it comes in going `dir`: the one against the
 /// edge it comes through.
 pub fn entry<T: Tree>(t: &T, dir: Dir) -> Option<WinId> {

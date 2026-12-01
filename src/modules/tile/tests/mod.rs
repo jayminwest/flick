@@ -14,6 +14,7 @@ mod mouse;
 mod prefix;
 mod quit;
 mod survive;
+mod views;
 
 /// Where the fake `hide` parks windows; the fake `stray` rescues any window there.
 const PARK_X: f64 = 5000.0;
@@ -95,6 +96,7 @@ const FAKE: Hooks = Hooks {
     focus: |id| call(format!("focus {id}")),
     close: |id| call(format!("close {id}")),
     regular: |pid| pid != ACCESSORY,
+    app_name: |pid| if pid == ACCESSORY { String::new() } else { format!("App {pid}") },
 };
 
 /// The pid of an app without a Dock icon.
@@ -165,7 +167,8 @@ fn run(t: &mut Tile, cx: &mut Cx, words: &[&str]) -> Result<String, String> {
 }
 
 fn changed(t: &mut Tile, cx: &mut Cx) {
-    assert!(!t.on_event(Event::ModuleChanged { module: ID }, cx));
+    let running = t.running;
+    assert_eq!(t.on_event(Event::ModuleChanged { module: ID }, cx), running);
 }
 
 fn stored(cx: &Cx) -> Vec<WinId> {
@@ -228,7 +231,7 @@ fn ws_takes_next_prev_and_the_focused_workspace() {
 fn focus_and_move_display_verbs_and_hotkeys() {
     with_tile(vec![win(1, 0.0), win(2, 300.0)], |t, cx| {
         SCREENS.with(|s| s.borrow_mut().push(screen(2, DELL)));
-        assert_eq!(t.hotkeys().len(), 20);
+        assert_eq!(t.hotkeys().len(), 22);
         t.on_event(Event::Started, cx);
         // Nothing has focus yet: moving finds no window, focus enters the tree.
         assert_eq!(run(t, cx, &["move-display", "right"]).unwrap(), "no window or no display that way");
@@ -452,7 +455,7 @@ fn the_table_sets_pins_and_keys() {
     assert!(t.configure(&table("")).is_ok());
     t.configure(&table("[tile.keys]\nws-back = \"\"\nfocus-left = \"ctrl+KeyH\"")).unwrap();
     let hotkeys = t.hotkeys();
-    assert_eq!(hotkeys.len(), 19);
+    assert_eq!(hotkeys.len(), 21);
     assert_eq!(hotkeys[0].spec, "ctrl+KeyH");
     assert_eq!(t.configure(&table("[tile.pins]\nx = 9")).unwrap_err(), "[tile.pins] x: expected a workspace 1-8");
     assert_eq!(t.id(), ID);

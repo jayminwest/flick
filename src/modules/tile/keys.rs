@@ -4,7 +4,8 @@
 //! hyper` makes Caps Lock send), so under secure input the hotkeys' ctrl layer still fires
 //! them (flick-1271); `[tile.keys]` overrides one per action, and an empty spec unbinds it.
 //! Hyper+; arms the one-shot prefix layer (flick-c2ea), whose keys act on the focused window;
-//! its r arms the modal resize layer (flick-85f1). Layer keys also fire with Hyper held
+//! its r arms the modal resize layer (flick-85f1). Hyper+/ and Hyper+W show tile's views
+//! (flick-afb8). Layer keys also fire with Hyper held
 //! (`core::layer::plan`) and are not configurable. Pure Rust.
 
 use std::collections::BTreeMap;
@@ -16,7 +17,7 @@ use crate::core::Binding;
 use crate::core::layer::Layer;
 
 /// The modifiers of every default hotkey.
-const HYPER: &str = "cmd+ctrl+alt+shift";
+pub const HYPER: &str = "cmd+ctrl+alt+shift";
 /// How far one resize press moves a tile's edge, in pixels (`AeroSpace`'s `resize width +50`).
 pub const RESIZE_STEP: i32 = 50;
 
@@ -46,6 +47,25 @@ impl Mode {
         match self {
             Mode::Prefix => "tile-prefix",
             Mode::Resize => "tile-resize",
+        }
+    }
+}
+
+/// A launcher view a hotkey shows (`views`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Sheet {
+    /// The key cheatsheet.
+    Keys,
+    /// Every window by workspace.
+    Windows,
+}
+
+impl Sheet {
+    /// Its view's name.
+    pub fn view(self) -> &'static str {
+        match self {
+            Sheet::Keys => "keys",
+            Sheet::Windows => "windows",
         }
     }
 }
@@ -98,6 +118,8 @@ pub enum Action {
     MoveDisplay(Dir),
     /// Arm a hotkey layer.
     Arm(Mode),
+    /// Show a launcher view.
+    Show(Sheet),
     /// Swap the focused tile with its neighbour that way.
     Swap(Dir),
     /// Nest the focused tile with its neighbour that way in a new split.
@@ -137,11 +159,12 @@ impl Action {
         all.extend([Go::Next, Go::Prev, Go::Back].map(Action::Workspace));
         all.extend(Dir::ALL.map(Action::MoveDisplay));
         all.push(Action::Arm(Mode::Prefix));
+        all.extend([Sheet::Keys, Sheet::Windows].map(Action::Show));
         all
     }
 
     /// Its `[tile.keys]` name, also its hotkey key: `focus-left`, `ws-3`, `ws-next`,
-    /// `move-display-up`, `prefix`, `swap-left`, `send-3`, `stack`, `resize-wider`.
+    /// `move-display-up`, `prefix`, `show-keys`, `swap-left`, `send-3`, `stack`, `resize-wider`.
     pub fn slug(self) -> String {
         match self {
             Action::Focus(dir) => format!("focus-{}", dir_word(dir)),
@@ -149,6 +172,7 @@ impl Action {
             Action::MoveDisplay(dir) => format!("move-display-{}", dir_word(dir)),
             Action::Arm(Mode::Prefix) => "prefix".into(),
             Action::Arm(Mode::Resize) => "resize".into(),
+            Action::Show(sheet) => format!("show-{}", sheet.view()),
             Action::Swap(dir) => format!("swap-{}", dir_word(dir)),
             Action::Join(dir) => format!("join-{}", dir_word(dir)),
             Action::Send(ws) => format!("send-{}", ws.number()),
@@ -169,7 +193,8 @@ impl Action {
     }
 
     /// Hyper plus h/j/k/l to focus, 1-8 for a workspace, n/p for next and previous, Tab for
-    /// back-and-forth, an arrow to move to a display, ; for the prefix.
+    /// back-and-forth, an arrow to move to a display, ; for the prefix, / for the key sheet and
+    /// W for the windows view.
     fn default_spec(self) -> String {
         let key = match self {
             Action::Focus(dir) => format!("Key{}", vim_key(dir)),
@@ -178,6 +203,8 @@ impl Action {
             Action::Workspace(Go::Prev) => "KeyP".into(),
             Action::Workspace(Go::Back) => "Tab".into(),
             Action::MoveDisplay(dir) => format!("Arrow{}", arrow(dir)),
+            Action::Show(Sheet::Keys) => "Slash".into(),
+            Action::Show(Sheet::Windows) => "KeyW".into(),
             _ => "Semicolon".into(),
         };
         format!("{HYPER}+{key}")
@@ -337,7 +364,7 @@ mod tests {
     #[test]
     fn every_action_has_a_slug_and_a_hyper_default() {
         let all = Action::all();
-        assert_eq!(all.len(), 4 + COUNT + 3 + 4 + 1);
+        assert_eq!(all.len(), 4 + COUNT + 3 + 4 + 1 + 2);
         for a in &all {
             assert_eq!(Action::from_slug(&a.slug()), Some(*a));
             assert!(a.default_spec().starts_with("cmd+ctrl+alt+shift+"), "{a:?}");
@@ -353,7 +380,7 @@ mod tests {
             [
                 "KeyH", "KeyJ", "KeyK", "KeyL", "Digit1", "Digit2", "Digit3", "Digit4", "Digit5",
                 "Digit6", "Digit7", "Digit8", "KeyN", "KeyP", "Tab", "ArrowLeft", "ArrowDown",
-                "ArrowUp", "ArrowRight", "Semicolon"
+                "ArrowUp", "ArrowRight", "Semicolon", "Slash", "KeyW"
             ]
         );
     }
@@ -492,5 +519,7 @@ mod tests {
         assert_eq!(Action::Arm(Mode::Resize).slug(), "resize");
         assert_eq!(Action::from_slug("resize"), Some(Action::Arm(Mode::Resize)));
         assert_eq!(Action::from_slug("prefix"), Some(Action::Arm(Mode::Prefix)));
+        assert_eq!(Action::from_slug("show-keys"), Some(Action::Show(Sheet::Keys)));
+        assert_eq!(Action::from_slug("show-windows"), Some(Action::Show(Sheet::Windows)));
     }
 }

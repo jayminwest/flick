@@ -538,7 +538,8 @@
 # and System Settings float. Hiding a workspace parks its windows 1 px inside a screen corner;
 # quit, SIGTERM and the next start after a crash put them back. Hotkeys on Hyper
 # (cmd+ctrl+alt+shift): H/J/K/L focus that way, 1-8 a workspace, N/P next/previous, Tab the
-# last one, arrows move the window to the display that way, ; the prefix: one more key acts
+# last one, arrows move the window to the display that way, / the key sheet (Tile Keys), W
+# every window by workspace (Tile Windows; Enter focuses one), ; the prefix: one more key acts
 # on the focused window (h/j/k/l swap, shift+h/j/k/l join, 1-8 send to a workspace, s stack,
 # t tiles, z zoom, f float, x close, = balance, backspace reset, r resize mode: h/l width,
 # j/k height, Esc or Enter done). The same from a shell: "flick tile focus <dir>",
@@ -567,7 +568,8 @@
 #"com.tinyspeck.slackmacgap" = 5
 #"com.spotify.client" = 6
 # Hotkey overrides: action = "hotkey", "" unbinds. Actions: focus-left|down|up|right,
-# ws-1 ... ws-8, ws-next, ws-prev, ws-back, move-display-left|down|up|right, prefix. The
+# ws-1 ... ws-8, ws-next, ws-prev, ws-back, move-display-left|down|up|right, prefix,
+# show-keys, show-windows. The
 # prefix and resize mode keys are fixed.
 #[tile.keys]
 #ws-back = "cmd+ctrl+alt+shift+Tab"

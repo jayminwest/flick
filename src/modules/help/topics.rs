@@ -30,10 +30,11 @@ const fn topic(
 }
 
 /// Every topic, in the order the help view lists them.
-pub const TOPICS: [Topic; 25] = [
+pub const TOPICS: [Topic; 26] = [
     topic("launcher", "Launcher", "Type to search apps and commands. ⌃J ⌃K move, ↵ runs, ⌘K shows actions, esc goes back.", "magnifyingglass", "configuration.md#launcher-keys"),
     topic("windows", "Window Commands", "Type a command such as Left Half, or bind one to a hotkey in [window.keys].", "rectangle.split.2x1", "configuration.md"),
     topic("switcher", "Window Switcher", "Switch Windows lists open windows. The first is the previous one, so ↵ jumps back.", "macwindow.on.rectangle", "configuration.md"),
+    topic("tile", "Tile", "Tiling windows on Hyper. Hyper+/ shows every tile key as bound now; Hyper+W every window by workspace, ↵ focuses one.", "square.grid.2x2", "tile.md"),
     topic("desktop", "Desktop Toggle", "One hotkey ([desktop] hotkey) jumps to the most recent app on another desktop.", "rectangle.2.swap", "configuration.md"),
     topic("quicklinks", "Quicklinks", "Type <keyword> <text> to open a link with your text. Create Quicklink adds one.", "link", "configuration.md#quicklinks"),
     topic("clipboard", "Clipboard History", "The last 500 copied texts. ↵ pastes the selected one into the previous app.", "doc.on.clipboard", "configuration.md"),
@@ -66,7 +67,8 @@ pub const TOPICS: [Topic; 25] = [
 
 /// The topic named `slug`.
 /// Topics about a module that may be off, with that module's id. Other topics always show.
-const MODULES: [(&str, &str); 4] = [("kota", "kota"), ("chat", "kota"), ("llm", "llm"), ("dictation", "dictation")];
+const MODULES: [(&str, &str); 5] =
+    [("tile", "tile"), ("kota", "kota"), ("chat", "kota"), ("llm", "llm"), ("dictation", "dictation")];
 
 /// The module topic `slug` is about, when that module may be off.
 pub fn module(slug: &str) -> Option<&'static str> {

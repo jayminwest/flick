@@ -1135,11 +1135,18 @@ window server no longer has are deleted and the rest go back as winman reports t
 ### Keys and layers
 
 `keys::Action` is every action. The always-on ones bind on Hyper (h/j/k/l, 1-8, n, p, Tab,
-arrows, ;), each overridable or unbound (`""`) by slug in `[tile.keys]`; tile binds right
+arrows, ;, / and W), each overridable or unbound (`""`) by slug in `[tile.keys]`; tile binds right
 after the launcher, so it owns the Hyper window keys. Hyper+; arms the one-shot layer
 `tile-prefix`, whose r arms the modal `tile-resize` (`Module::layers`, `Cx::arm_layer`,
 `core::layer`: transient Carbon hotkeys, so they fire under secure input, mx-f18798); layer
-keys are fixed. Verbs map to the same actions (`keys::verb`); a network peer gets only
+keys are fixed. Hyper+/ (`show-keys`) and Hyper+W (`show-windows`) are `Action::Show`: the
+hotkey returns tile's view `keys` or `windows` instead of acting (flick-afb8). `keys` is a
+read-only title view whose rows `sheet::rows` builds from `keys::bindings` and `keys::layers`,
+so the sheet cannot drift from the bindings. `windows` lists the windows the model manages,
+a row per workspace then its windows (`views`); ↵ switches to the window's workspace and
+focuses it through the same `change` path as an action. Rows do not record use; ids
+`tile:key/<slug>`, `tile:ws:<n>`, `tile:win:<CGWindowID>`, root items `tile:keys` and
+`tile:windows`. Verbs map to the same actions (`keys::verb`); a network peer gets only
 `tile ls`.
 
 ### winman threading

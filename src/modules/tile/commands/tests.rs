@@ -99,6 +99,24 @@ fn swap_exchanges_the_focused_tile_with_its_neighbour() {
 }
 
 #[test]
+fn swap_at_the_edge_crosses_to_the_screen_that_way() {
+    let windows = [win(1), win(2)];
+    let mut m = model(&windows);
+    m.focus_window(2);
+    // The DELL's workspace 3 has no tiles: 2 moves there, focus follows.
+    assert_eq!(said(&mut m, Action::Swap(Dir::Right), &windows), "moved 2 to workspace 3");
+    assert_eq!((tiles(&m, 1), tiles(&m, 3)), (vec![1], vec![2]));
+    assert_eq!((m.focused(), m.workspaces().focused()), (Some(2), ws(3)));
+    // Back left: 2 trades places with 1, the window focus would enter there.
+    assert_eq!(said(&mut m, Action::Swap(Dir::Left), &windows), "swapped 2 with 1");
+    assert_eq!((tiles(&m, 1), tiles(&m, 3)), (vec![2], vec![1]));
+    assert_eq!(m.workspaces().workspace_of(1), Some(ws(3)));
+    assert_eq!((m.focused(), m.workspaces().focused()), (Some(2), ws(1)));
+    // No screen that way: nothing.
+    assert_eq!(said(&mut m, Action::Swap(Dir::Down), &windows), "not a tile, or nothing that way");
+}
+
+#[test]
 fn join_nests_the_focused_tile_with_its_neighbour() {
     let windows = [win(1), win(2), win(3)];
     let mut m = model(&windows);
@@ -124,13 +142,20 @@ fn send_moves_the_focused_window_and_focus_stays_behind() {
     assert_eq!(m.workspaces().workspace_of(2), Some(ws(2)));
     assert_eq!(said(&mut m, Action::Send(ws(1)), &windows), "already on workspace 1");
     // A float sent to the DELL's workspace is centred there; one sent to a hidden
-    // workspace keeps its frame.
+    // workspace is centred on the screen it is pinned to (flick-c67f4e), and one sent to an
+    // unpinned hidden workspace keeps its frame.
     m.focus_window(3);
     assert_eq!(said(&mut m, Action::Send(ws(3)), &windows), "sent 3 to workspace 3");
     assert_eq!(m.pending, [(3, Rect { x: 1850.0, y: 400.0, w: 300.0, h: 200.0 })]);
     m.focus_window(4);
     run(&mut m, Action::Send(ws(2)), &windows);
-    assert_eq!((m.pending.len(), m.workspaces().workspace_of(4)), (1, Some(ws(2))));
+    assert_eq!(m.pending[1], (4, Rect { x: 350.0, y: 300.0, w: 300.0, h: 200.0 }));
+    assert_eq!(m.workspaces().workspace_of(4), Some(ws(2)));
+    m.ws.switch(ws(2));
+    m.focus_window(4);
+    run(&mut m, Action::Send(ws(5)), &windows);
+    assert_eq!((m.pending.len(), m.workspaces().workspace_of(4)), (2, Some(ws(5))));
+    m.ws.switch(ws(1));
     // A tile winman no longer reports leaves the tree; the next sync puts it back.
     m.focus_window(5);
     let done = run(&mut m, Action::Send(ws(4)), &[]);
