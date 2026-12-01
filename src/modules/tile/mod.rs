@@ -15,6 +15,7 @@
 //! parked window back; after a `kill -9`, `Started` puts back the rows whose window still
 //! exists as winman reports it. Real platform calls sit behind `wire::Hooks`.
 
+mod cache;
 mod keys;
 #[cfg_attr(not(test), expect(dead_code, reason = "tile's prefix commands (flick-c2ea) use the rest"))]
 pub mod layout;
@@ -25,6 +26,7 @@ mod reconcile;
 pub mod rules;
 mod settings;
 mod store;
+mod suspend;
 #[cfg(test)]
 mod tests;
 #[cfg_attr(not(test), expect(dead_code, reason = "tile's prefix commands (flick-c2ea) use the rest"))]
@@ -49,6 +51,7 @@ use keys::Action;
 use park::Parking;
 use reconcile::{Model, World};
 use store::{MIGRATIONS, Parked, TileStore};
+use suspend::Suspend;
 use wire::Hooks;
 
 const ID: &str = "tile";
@@ -70,6 +73,8 @@ pub struct Tile {
     db: Option<String>,
     /// The last workspace switch, while its frame sets are out.
     switching: Option<Switching>,
+    /// Lock and sleep hold the windows AX loses meanwhile.
+    suspend: Suspend,
 }
 
 struct Switching {
@@ -117,6 +122,7 @@ impl Tile {
             running: false,
             db: None,
             switching: None,
+            suspend: Suspend::default(),
         }
     }
 
@@ -163,9 +169,11 @@ impl Tile {
     fn sync(&mut self, cx: &mut Cx) {
         let windows = (self.hooks.snapshot)();
         let up = self.parking.catch_up(&windows, self.hooks.exists, self.hooks.stray);
+        let live = |id| windows.iter().any(|w| w.id == id);
+        let gone = self.suspend.forget(up.gone, live, Instant::now());
         let fresh: Vec<&WinInfo> = windows.iter().filter(|w| up.fresh.contains(&w.id)).collect();
         let mut focus = None;
-        for id in self.model.take_over_tabs(&up.gone, &fresh, self.hooks.regular) {
+        for id in self.model.take_over_tabs(&gone, &fresh, self.hooks.regular) {
             focus = self.model.remove(id).or(focus);
         }
         self.model.update(self.world(&windows));
@@ -335,8 +343,23 @@ impl Module for Tile {
                 (self.hooks.drain)();
                 self.sync(cx);
             }
+            Event::DisplaysChanged if self.running => {
+                // Parked windows go to their screen's corner as it is now.
+                let before = self.parking.ids();
+                self.sync(cx);
+                let again = self.parking.again(&before, &(self.hooks.snapshot)());
+                if !again.is_empty() {
+                    (self.hooks.hide)(&again);
+                }
+            }
             // After a reload `configure` ran: windows whose kind the new rules change move now.
-            Event::DisplaysChanged | Event::Reloaded if self.running => self.sync(cx),
+            Event::Reloaded if self.running => self.sync(cx),
+            // An unlock or a wake catches up.
+            e @ (Event::Locked | Event::Unlocked | Event::Sleep | Event::Wake)
+                if self.suspend.follow(&e, Instant::now()) && self.running =>
+            {
+                self.sync(cx);
+            }
             _ => {}
         }
         false
