@@ -1,9 +1,10 @@
 //! A reload: new screen pins, app pins and rules (flick-0d9d22, flick-c5924b). Each screen
 //! keeps its workspace when that still belongs there. The next `update` re-checks every
 //! window's kind, and moves each open window of an app whose pin changed to its new
-//! workspace; every other window keeps its workspace.
+//! workspace (a float centred on its screen when that shows, flick-9731bd); every other window
+//! keeps its workspace.
 
-use super::{Model, facts};
+use super::{Model, centred, facts};
 use crate::modules::tile::WinId;
 use crate::modules::tile::rules::{Kind, Rules};
 use crate::modules::tile::workspace::{COUNT, Match};
@@ -44,7 +45,8 @@ impl Model {
 
     /// Every managed window of an app pinned to another workspace than under `old` leaves
     /// its tree and goes to the new one (parked there when that is hidden). A float keeps its
-    /// frame. A pin that goes away moves nothing.
+    /// size, centred on the new workspace's screen as `move_display` does, or keeps its frame
+    /// when that workspace is hidden. A pin that goes away moves nothing.
     fn move_repinned(&mut self, windows: &[WinInfo], old: &Rules) {
         for w in windows {
             let bundle = w.app.bundle_id.as_deref().unwrap_or_default();
@@ -54,6 +56,11 @@ impl Model {
             }
             self.untree(w.id);
             self.ws.put(w.id, ws);
+            if self.kinds.get(&w.id) != Some(&Kind::Tile)
+                && let Some(i) = self.ws.screen_of(ws)
+            {
+                self.pending.push((w.id, centred(w.frame, self.ws.screens()[i].area)));
+            }
         }
     }
 
