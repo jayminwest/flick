@@ -37,6 +37,8 @@ thread_local! {
     static REGISTERED: RefCell<Vec<HotKey>> = const { RefCell::new(Vec::new()) };
     /// While the control layer is on: each layer hotkey, and the id of the hotkey it fires.
     static LAYER: RefCell<Vec<(HotKey, u32)>> = const { RefCell::new(Vec::new()) };
+    /// The hyper flags while the control layer is on, for `refresh_ctrl_layer`.
+    static CTRL: Cell<Option<u64>> = const { Cell::new(None) };
     /// The key of the last pressed hotkey is down: pressed, and not yet released.
     static DOWN: Cell<bool> = const { Cell::new(false) };
 }
@@ -134,6 +136,14 @@ fn set_system_enabled(system: i32, enabled: bool) {
 /// (flick-1271). Plain ctrl+H works as usual while the layer is off. A layer hotkey that
 /// would take a registered hotkey's place is left out. Idempotent.
 pub fn set_ctrl_layer(on: bool, hyper: u64) {
+    CTRL.set(on.then_some(hyper));
+    refresh_ctrl_layer();
+}
+
+/// Rebuild the control layer, if on, for the hotkeys registered now: after a rebind, or a
+/// transient layer (`core::layer`) arming or ending, so its Hyper bindings join too.
+pub fn refresh_ctrl_layer() {
+    let hyper = CTRL.get();
     MANAGER.with(|m| {
         let m = m.borrow();
         let Some(m) = m.as_ref() else { return };
@@ -142,7 +152,7 @@ pub fn set_ctrl_layer(on: bool, hyper: u64) {
             for (hotkey, _) in layer.drain(..) {
                 let _ = m.unregister(hotkey);
             }
-            if on {
+            if let Some(hyper) = hyper {
                 let wanted = REGISTERED.with(|r| layer_for(&r.borrow(), modifiers(hyper)));
                 layer.extend(wanted.into_iter().filter(|(h, _)| m.register(*h).is_ok()));
             }

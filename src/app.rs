@@ -1,6 +1,7 @@
 //! Controller: launcher state, the screen on the panel, and routing to modules. Knows no
 //! feature: modules come from `crate::modules::lenient`. All calls happen on the main thread.
 
+mod layer;
 mod overlay;
 mod screen;
 mod toggle;
@@ -18,6 +19,7 @@ use crate::platform::panel::Key;
 use crate::platform::{events, status_item};
 use crate::root;
 use crate::ui::{self, VISIBLE_ROWS, View};
+pub use layer::layer_press;
 pub use overlay::{form_fields, redraw};
 use screen::{Back, ListNav, Screen};
 pub use toggle::{hotkey, hotkey_later, show_later, toggle};
@@ -62,8 +64,11 @@ thread_local! {
     static STATE: RefCell<Option<State>> = const { RefCell::new(None) };
 }
 
+/// Run `f` on the state, then apply the hotkey layers modules asked for in it.
 fn with_state<R>(f: impl FnOnce(&mut State) -> R) -> Option<R> {
-    STATE.with(|s| s.borrow_mut().as_mut().map(f))
+    let result = STATE.with(|s| s.borrow_mut().as_mut().map(f));
+    layer::settle();
+    result
 }
 
 /// The modules `build` sets up from `config` (`modules::lenient`: a bad module table is
@@ -216,6 +221,7 @@ pub fn on_event(event: Event) {
         }
         false
     });
+    layer::settle();
     if busy {
         events::post(event);
     }
@@ -230,7 +236,7 @@ pub fn control(words: &[String], flags: Flags) -> Result<String, String> {
     {
         return crate::drive::control(rest);
     }
-    STATE.with(|s| {
+    let result = STATE.with(|s| {
         let Ok(mut s) = s.try_borrow_mut() else { return Err("Flick is busy; try again".into()) };
         let s = s.as_mut().ok_or("Flick is still starting")?;
         match words {
@@ -243,7 +249,9 @@ pub fn control(words: &[String], flags: Flags) -> Result<String, String> {
                 result
             }
         }
-    })
+    });
+    layer::settle();
+    result
 }
 
 impl State {
