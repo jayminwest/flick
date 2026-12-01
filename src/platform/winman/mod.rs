@@ -6,7 +6,8 @@
 //! only its own thread. AX elements never leave their app thread: the main thread sees only
 //! `WinId`s, `WinInfo`s and `Change`s. App threads keep the window cache current and queue
 //! changes; the first change after a `drain` calls `on_change` (on any thread), which only
-//! posts an event, never borrows app state (mx-fcbc43).
+//! posts an event, never borrows app state (mx-fcbc43). A title change is quiet unless the
+//! window gained or lost its title (`Change::Retitled`).
 //!
 //! `start`, `stop`, `drain`, `snapshot`, `refresh`, `set_frames`, `focus` and `close` run on
 //! the main thread and never wait on another app.
@@ -16,12 +17,12 @@ mod frame;
 pub mod hide;
 mod ids;
 mod observe;
+mod shared;
 mod thread;
 
 use std::cell::RefCell;
-use std::collections::{BTreeMap, HashMap, HashSet};
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::collections::HashMap;
+use std::sync::Arc;
 
 pub use frame::set_frames;
 #[cfg_attr(
@@ -29,6 +30,7 @@ pub use frame::set_frames;
     expect(unused_imports, reason = "tile's window commands (flick-c2ea) call them")
 )]
 pub use frame::{close, focus};
+use shared::Shared;
 
 use super::{Rect, ax, workspace};
 
@@ -100,7 +102,10 @@ pub enum Change {
     Deminimized(WinId),
     Moved(WinId),
     Resized(WinId),
-    /// A window's title changed (`AXTitleChanged`).
+    /// A window's title changed (`AXTitleChanged`); only the title is read again. Queued at
+    /// most once per window between drains, and it calls `on_change` only when the window
+    /// gained or lost its title, so a terminal that retitles on every command does not wake
+    /// the module: it rides along with the next change that does.
     Retitled(WinId),
     /// A regular app launched, or a running app turned regular (accessory to regular
     /// activation policy; seen when it activates or on a mouse up); its windows follow as
@@ -117,91 +122,6 @@ pub enum Change {
 
 /// Apps never watched: they own no windows to manage.
 const SKIP_BUNDLES: [&str; 1] = ["com.apple.loginwindow"];
-
-/// What app threads and the main thread share: the change queue and the window cache.
-pub(super) struct Shared {
-    on_change: fn(),
-    /// Set by `stop`: an app thread still finishing a job reports nothing more.
-    stopped: AtomicBool,
-    changes: Mutex<Vec<Change>>,
-    cache: Mutex<Cache>,
-}
-
-#[derive(Default)]
-struct Cache {
-    windows: BTreeMap<WinId, WinInfo>,
-    /// Hidden apps, kept by the main thread; `snapshot` copies it into each `AppInfo`.
-    hidden: HashSet<i32>,
-}
-
-impl Shared {
-    fn new(on_change: fn()) -> Shared {
-        Shared {
-            on_change,
-            stopped: AtomicBool::new(false),
-            changes: Mutex::new(Vec::new()),
-            cache: Mutex::new(Cache::default()),
-        }
-    }
-
-    /// Queue `change`; the first one after a `drain` calls `on_change`.
-    pub(super) fn push(&self, change: Change) {
-        if self.stopped.load(Ordering::SeqCst) {
-            return;
-        }
-        let first = {
-            let mut changes = self.changes.lock().unwrap_or_else(PoisonError::into_inner);
-            changes.push(change);
-            changes.len() == 1
-        };
-        if first {
-            (self.on_change)();
-        }
-    }
-
-    fn drain(&self) -> Vec<Change> {
-        std::mem::take(&mut *self.changes.lock().unwrap_or_else(PoisonError::into_inner))
-    }
-
-    fn cache<R>(&self, f: impl FnOnce(&mut Cache) -> R) -> R {
-        f(&mut self.cache.lock().unwrap_or_else(PoisonError::into_inner))
-    }
-
-    /// Store `info`, replacing what was known about that window.
-    pub(super) fn put(&self, info: WinInfo) {
-        self.cache(|c| c.windows.insert(info.id, info));
-    }
-
-    pub(super) fn remove(&self, id: WinId) {
-        self.cache(|c| c.windows.remove(&id));
-    }
-
-    /// Forget every window of app `pid`.
-    fn remove_app(&self, pid: i32) {
-        self.cache(|c| {
-            c.windows.retain(|_, w| w.app.pid != pid);
-            c.hidden.remove(&pid);
-        });
-    }
-
-    fn set_hidden(&self, pid: i32, hidden: bool) {
-        self.cache(|c| if hidden { c.hidden.insert(pid) } else { c.hidden.remove(&pid) });
-    }
-
-    fn pid_of(&self, id: WinId) -> Option<i32> {
-        self.cache(|c| c.windows.get(&id).map(|w| w.app.pid))
-    }
-
-    fn snapshot(&self) -> Vec<WinInfo> {
-        self.cache(|c| {
-            let mut out: Vec<WinInfo> = c.windows.values().cloned().collect();
-            for w in &mut out {
-                w.app.hidden = c.hidden.contains(&w.app.pid);
-            }
-            out
-        })
-    }
-}
 
 /// Everything `start` installed, on the main thread.
 struct Session {
@@ -293,7 +213,7 @@ pub fn start(on_change: fn()) -> bool {
 /// app answers; it reports nothing more. Does nothing when not started.
 pub fn stop() {
     let Some(session) = SESSION.take() else { return };
-    session.shared.stopped.store(true, Ordering::SeqCst);
+    session.shared.stop();
     for app in session.apps.values() {
         app.stop();
     }
@@ -360,66 +280,7 @@ fn refresh_all() {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::atomic::AtomicUsize;
-
     use super::*;
-
-    static CALLS: AtomicUsize = AtomicUsize::new(0);
-
-    fn count() {
-        CALLS.fetch_add(1, Ordering::SeqCst);
-    }
-
-    fn info(id: WinId, pid: i32) -> WinInfo {
-        WinInfo {
-            id,
-            app: AppInfo { pid, bundle_id: Some("com.example.app".into()), hidden: false },
-            title: format!("w{id}"),
-            frame: Rect { x: 0.0, y: 0.0, w: 100.0, h: 100.0 },
-            subrole: Some("AXStandardWindow".into()),
-            minimized: false,
-            fullscreen: false,
-            fullscreen_button: Button::Enabled,
-            title_buttons: true,
-            focus: Focus::default(),
-            level: Some(0),
-        }
-    }
-
-    #[test]
-    fn only_the_first_change_after_a_drain_calls_on_change() {
-        let shared = Shared::new(count);
-        let before = CALLS.load(Ordering::SeqCst);
-        shared.push(Change::Created(1));
-        shared.push(Change::Moved(1));
-        assert_eq!(CALLS.load(Ordering::SeqCst), before + 1);
-        assert_eq!(shared.drain(), [Change::Created(1), Change::Moved(1)]);
-        assert!(shared.drain().is_empty());
-        shared.push(Change::MouseUp);
-        assert_eq!(CALLS.load(Ordering::SeqCst), before + 2);
-        shared.stopped.store(true, Ordering::SeqCst);
-        shared.push(Change::Destroyed(1));
-        assert_eq!(shared.drain(), [Change::MouseUp]);
-    }
-
-    #[test]
-    fn the_cache_tracks_windows_apps_and_hiding() {
-        let shared = Shared::new(count);
-        shared.put(info(3, 10));
-        shared.put(info(1, 10));
-        shared.put(info(2, 20));
-        assert_eq!(shared.pid_of(2), Some(20));
-        assert_eq!(shared.pid_of(9), None);
-        shared.set_hidden(10, true);
-        let snap = shared.snapshot();
-        assert_eq!(snap.iter().map(|w| w.id).collect::<Vec<_>>(), [1, 2, 3]);
-        assert_eq!(snap.iter().map(|w| w.app.hidden).collect::<Vec<_>>(), [true, false, true]);
-        shared.set_hidden(10, false);
-        assert!(shared.snapshot().iter().all(|w| !w.app.hidden));
-        shared.remove(2);
-        shared.remove_app(10);
-        assert!(shared.snapshot().is_empty());
-    }
 
     #[test]
     fn flick_and_loginwindow_are_skipped() {

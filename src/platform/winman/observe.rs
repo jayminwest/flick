@@ -4,7 +4,8 @@
 //! `AXFocusedWindowChanged` and `AXMainWindowChanged`, and per window `AXUIElementDestroyed`,
 //! `AXWindowMiniaturized`, `AXWindowDeminiaturized`, `AXMoved` and `AXResized` (`AeroSpace`
 //! `MacApp.swift:70-72,435-439`), and `AXTitleChanged` so a title is fresh without waiting for
-//! another notification. A window's notifications carry its id as their refcon.
+//! another notification; a title change reads only the title. A window's notifications carry
+//! its id as their refcon.
 //! The windows that exist when the thread starts come from one enumeration of `AXWindows`.
 //!
 //! On the main thread (`Global`): `NSWorkspace` launch, activate (an app that launched as an
@@ -256,7 +257,12 @@ impl Watched {
             (Kind::Deminimized, Some(id)) => (id, Change::Deminimized),
             (Kind::Moved, Some(id)) => (id, Change::Moved),
             (Kind::Resized, Some(id)) => (id, Change::Resized),
-            (Kind::Retitled, Some(id)) => (id, Change::Retitled),
+            (Kind::Retitled, Some(id)) => {
+                if let Some(el) = self.window(id) {
+                    self.shared.retitle(id, ax::string_attr(el, "AXTitle").unwrap_or_default());
+                }
+                return;
+            }
             (_, None) => return,
         };
         if self.windows.contains_key(&id) {
