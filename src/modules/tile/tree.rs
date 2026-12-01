@@ -115,6 +115,7 @@ pub struct Tree {
 
 impl Tree {
     /// The tree `root` gives, normalized.
+    #[cfg(test)]
     pub fn from_root(root: Container) -> Self {
         let mut tree = Self { root, zoom: None, recent: vec![] };
         tree.normalize();

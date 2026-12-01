@@ -31,7 +31,25 @@ const NET_DENIED: &[(&str, &[&str])] = &[
     ("llm", &[]),
     ("sys", &["restart", "tail", "window"]),
     ("ext", &["refresh", "open", "call"]),
-    ("tile", &["ws", "restore", "focus", "move-display"]),
+    (
+        "tile",
+        &[
+            "ws",
+            "restore",
+            "focus",
+            "move-display",
+            "swap",
+            "join",
+            "send",
+            "stack",
+            "tiles",
+            "zoom",
+            "float",
+            "close",
+            "balance",
+            "reset",
+        ],
+    ),
     ("drive", &[]),
 ];
 

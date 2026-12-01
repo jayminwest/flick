@@ -58,22 +58,22 @@ pub struct Switched {
 
 #[derive(Clone, Debug)]
 pub struct Model {
-    ws: Workspaces,
+    pub(super) ws: Workspaces,
     /// One tree per workspace, workspace 1 first.
     trees: Vec<Tree>,
     rules: Rules,
     /// Every window tile manages, as a tile or a float.
-    kinds: BTreeMap<WinId, Kind>,
+    pub(super) kinds: BTreeMap<WinId, Kind>,
     /// Popups: never managed, never asked about again.
     popups: BTreeSet<WinId>,
-    focus: Option<WinId>,
+    pub(super) focus: Option<WinId>,
     /// The focused window macOS reported last.
     native: Option<WinId>,
     /// The frame tile last set on each window, and the one each had at the last `moves`.
     asked: BTreeMap<WinId, Frame>,
     observed: BTreeMap<WinId, Frame>,
     /// Floats moved to another screen, waiting for the next `moves`.
-    pending: Vec<(WinId, Rect)>,
+    pub(super) pending: Vec<(WinId, Rect)>,
 }
 
 impl Model {
@@ -106,7 +106,7 @@ impl Model {
         &self.trees[ws.number() - 1]
     }
 
-    fn tree_mut(&mut self, ws: Ws) -> &mut Tree {
+    pub(super) fn tree_mut(&mut self, ws: Ws) -> &mut Tree {
         &mut self.trees[ws.number() - 1]
     }
 
@@ -181,7 +181,7 @@ impl Model {
     }
 
     /// Put tile `w` in its workspace's tree, or take it out, as it is laid out or not.
-    fn retile(&mut self, w: &WinInfo) {
+    pub(super) fn retile(&mut self, w: &WinInfo) {
         let Some(ws) = self.ws.workspace_of(w.id) else { return };
         let tree = self.tree_mut(ws);
         if laid_out(w) {
@@ -202,7 +202,7 @@ impl Model {
     }
 
     /// The window focused last on `ws`: its tree's, else its first float.
-    fn recent(&self, ws: Ws) -> Option<WinId> {
+    pub(super) fn recent(&self, ws: Ws) -> Option<WinId> {
         let t = self.tree(ws);
         let mut n = nav::Tree::root(t);
         while t.window(n).is_none() {
@@ -235,7 +235,7 @@ impl Model {
     }
 
     /// The focused window on the focused workspace.
-    fn here(&self) -> Option<WinId> {
+    pub(super) fn here(&self) -> Option<WinId> {
         self.focus.filter(|w| self.ws.workspace_of(*w) == Some(self.ws.focused()))
     }
 
@@ -362,7 +362,7 @@ fn button(b: winman::Button) -> rules::Button {
 }
 
 /// Some screen sits above another (their x ranges overlap).
-fn stacked(screens: &[Screen]) -> bool {
+pub(super) fn stacked(screens: &[Screen]) -> bool {
     screens.iter().any(|a| {
         let (a, x) = (a.area, |b: Rect| a.area.x < b.x + b.w && b.x < a.area.x + a.area.w);
         screens.iter().any(|b| x(b.area) && a.y + a.h <= b.area.y)
@@ -370,12 +370,12 @@ fn stacked(screens: &[Screen]) -> bool {
 }
 
 /// `f`'s size (no bigger than `area`), centred in `area`.
-fn centred(f: Rect, area: Rect) -> Rect {
+pub(super) fn centred(f: Rect, area: Rect) -> Rect {
     let (w, h) = (f.w.min(area.w), f.h.min(area.h));
     Rect { x: area.x + (area.w - w) / 2.0, y: area.y + (area.h - h) / 2.0, w, h }
 }
 
-fn frame(r: Rect) -> Frame {
+pub(super) fn frame(r: Rect) -> Frame {
     let round = |v: f64| v.round() as i32;
     Frame { x: round(r.x), y: round(r.y), w: round(r.w), h: round(r.h) }
 }

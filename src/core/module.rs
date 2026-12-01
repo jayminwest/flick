@@ -35,13 +35,6 @@ impl Cx<'_> {
         (self.hide)();
     }
 
-    #[cfg_attr(
-        not(test),
-        expect(
-            dead_code,
-            reason = "tile's prefix and resize mode (flick-c2ea, flick-85f1) are the first callers"
-        )
-    )]
     /// Arm the hotkey layer `name` (a module's `layers`), replacing any armed one. The
     /// controller binds it once this call returns; an unknown name is logged.
     #[expect(clippy::unused_self, reason = "a Cx capability, though the queue is thread-local")]
@@ -51,10 +44,7 @@ impl Cx<'_> {
 
     #[cfg_attr(
         not(test),
-        expect(
-            dead_code,
-            reason = "tile's prefix and resize mode (flick-c2ea, flick-85f1) are the first callers"
-        )
+        expect(dead_code, reason = "no module ends a layer itself yet: Escape ends tile's prefix")
     )]
     /// End the armed hotkey layer, if any, once this call returns.
     #[expect(clippy::unused_self, reason = "a Cx capability, though the queue is thread-local")]
