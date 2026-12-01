@@ -2,6 +2,7 @@
 
 use std::panic::{self, AssertUnwindSafe};
 
+use super::layer::Layer;
 use super::store::Store;
 use super::{Binding, Cx, Event, Item, ItemId, ListView, Module, Outcome};
 
@@ -115,6 +116,13 @@ impl Registry {
     /// Every module's hotkeys, in registration order, with the owning module.
     pub fn hotkeys(&self) -> Vec<(&'static str, Binding)> {
         self.modules.iter().flat_map(|m| m.hotkeys().into_iter().map(|b| (m.id(), b))).collect()
+    }
+
+    /// The first module's layer named `name`, with that module.
+    pub fn layer(&self, name: &str) -> Option<(&'static str, Layer)> {
+        self.modules
+            .iter()
+            .find_map(|m| m.layers().into_iter().find(|l| l.name == name).map(|l| (m.id(), l)))
     }
 
     /// Run control command `args` (`<module> <verb> [args...]`) on its module. A module
