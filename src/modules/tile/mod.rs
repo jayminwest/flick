@@ -201,14 +201,19 @@ impl Tile {
     /// Make the screen match the model: rows of windows to park first (an error parks
     /// nothing and moves nothing), then bring back and place, then park.
     fn apply(&mut self, windows: &[WinInfo], cx: &mut Cx) -> Result<Applied, String> {
-        let moves = self.model.moves(windows, &self.parking.ids());        let rows: Vec<Parked> = moves
+        let moves = self.model.moves(windows, &self.parking.ids());
+        let mut place = moves.place;
+        // A window placed and parked at once (a float sent to a hidden workspace) is parked
+        // with its new frame, so it comes back there (flick-c67f4e).
+        let frame = |w: &WinInfo| place.iter().find(|(id, _)| *id == w.id).map_or(w.frame, |&(_, f)| f);
+        let rows: Vec<Parked> = moves
             .hide
             .iter()
             .filter_map(|id| windows.iter().find(|w| w.id == *id))
-            .map(|w| Parked { id: w.id, pid: w.app.pid, bundle_id: w.app.bundle_id.clone(), frame: w.frame })
+            .map(|w| Parked { id: w.id, pid: w.app.pid, bundle_id: w.app.bundle_id.clone(), frame: frame(w) })
             .collect();
         cx.store.parked_put(&rows)?;
-        let mut place = moves.place;
+        place.retain(|(id, _)| !moves.hide.contains(id));
         for &id in &moves.show {
             let row = self.parking.unpark(id);
             if let Some(r) = row.filter(|_| !place.iter().any(|(p, _)| *p == id)) {

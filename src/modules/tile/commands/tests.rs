@@ -142,13 +142,20 @@ fn send_moves_the_focused_window_and_focus_stays_behind() {
     assert_eq!(m.workspaces().workspace_of(2), Some(ws(2)));
     assert_eq!(said(&mut m, Action::Send(ws(1)), &windows), "already on workspace 1");
     // A float sent to the DELL's workspace is centred there; one sent to a hidden
-    // workspace keeps its frame.
+    // workspace is centred on the screen it is pinned to (flick-c67f4e), and one sent to an
+    // unpinned hidden workspace keeps its frame.
     m.focus_window(3);
     assert_eq!(said(&mut m, Action::Send(ws(3)), &windows), "sent 3 to workspace 3");
     assert_eq!(m.pending, [(3, Rect { x: 1850.0, y: 400.0, w: 300.0, h: 200.0 })]);
     m.focus_window(4);
     run(&mut m, Action::Send(ws(2)), &windows);
-    assert_eq!((m.pending.len(), m.workspaces().workspace_of(4)), (1, Some(ws(2))));
+    assert_eq!(m.pending[1], (4, Rect { x: 350.0, y: 300.0, w: 300.0, h: 200.0 }));
+    assert_eq!(m.workspaces().workspace_of(4), Some(ws(2)));
+    m.ws.switch(ws(2));
+    m.focus_window(4);
+    run(&mut m, Action::Send(ws(5)), &windows);
+    assert_eq!((m.pending.len(), m.workspaces().workspace_of(4)), (2, Some(ws(5))));
+    m.ws.switch(ws(1));
     // A tile winman no longer reports leaves the tree; the next sync puts it back.
     m.focus_window(5);
     let done = run(&mut m, Action::Send(ws(4)), &[]);

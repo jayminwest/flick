@@ -58,6 +58,26 @@ fn prefix_keys_swap_join_send_and_close() {
 }
 
 #[test]
+fn a_float_sent_to_a_hidden_workspace_comes_back_centred_on_its_screen() {
+    let mut float = win(2, 300.0);
+    float.focus.focused = true;
+    with_tile(vec![win(1, 0.0), float], |t, cx| {
+        let pinned = "[tile]\nfloat = [\"com.example.w2\"]\n[[tile.workspaces]]\nscreens = [\"built-in\"]\n\
+                      [[tile.workspaces]]\nscreens = [\"built-in\"]";
+        t.configure(&table(pinned)).unwrap();
+        FRONT.set(Some(42));
+        t.on_event(Event::Started, cx);
+        calls();
+        // Parked at once with its centred frame, not moved first.
+        assert_eq!(press(t, cx, "send-2"), ["hide 2", "focus 1"]);
+        let centred = Rect { x: 100.0, y: 100.0, w: 800.0, h: 600.0 };
+        assert_eq!(cx.store.parked_all()[0].frame, centred);
+        run(t, cx, &["ws", "2"]).unwrap();
+        assert_eq!(WINDOWS.with(|w| w.borrow()[1].frame), centred);
+    });
+}
+
+#[test]
 fn prefix_keys_stack_tile_zoom_float_balance_and_reset() {
     with_tile(focused_first(), |t, cx| {
         FRONT.set(Some(41));

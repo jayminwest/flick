@@ -143,8 +143,9 @@ impl Model {
     }
 
     /// Send the focused window to workspace `to`; focus stays on this workspace, on the
-    /// window focused before it. A float sent to a workspace on another screen is centred
-    /// there. Returns the window sent; `None` when it is already there.
+    /// window focused before it. A float is centred on its new workspace's screen: the one
+    /// it shows on, else the one it is pinned to (flick-c67f4e); an unpinned hidden workspace
+    /// keeps its frame. Returns the window sent; `None` when it is already there.
     pub fn send(&mut self, to: Ws, windows: &[WinInfo]) -> Option<WinId> {
         let w = self.here()?;
         let from = self.ws.focused();
@@ -154,7 +155,7 @@ impl Model {
         self.tree_mut(from).remove(w);
         self.ws.put(w, to);
         let info = windows.iter().find(|i| i.id == w);
-        match (self.kind(w), info, self.ws.screen_of(to)) {
+        match (self.kind(w), info, self.ws.screen_of(to).or_else(|| self.ws.home(to))) {
             (Some(Kind::Tile), Some(info), _) => self.retile(info),
             (_, Some(info), Some(i)) => {
                 let area = self.ws.screens()[i].area;
