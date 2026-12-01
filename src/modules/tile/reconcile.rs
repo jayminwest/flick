@@ -9,8 +9,10 @@
 //! - A native tab that takes over a window's id keeps the window's place (`tabs`).
 //!   A new window is not taken while the left mouse button is down (a tab being dragged out
 //!   of its window, `AeroSpace` `MacApp.swift`); the next sync takes it.
-//! - A tile leaves its tree while it is minimized, full screen or its app hidden, and goes
-//!   back in when it returns.
+//! - A tile leaves its tree while it is minimized, full screen, its app hidden or winman does
+//!   not report it (flick-8f117e), and goes back to the same place when it returns (`cache`).
+//!   A window that closes and comes back with the same id (a screen lock) returns to its
+//!   workspace and place.
 //! - Focus comes from macOS (`AeroSpace` `focusCache.swift`): only a change of the window
 //!   macOS reports focused moves tile's focus, so a sync that reads winman's cache before a
 //!   focus request landed does not undo it. Focusing a window on another screen focuses that
@@ -22,6 +24,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::WinId;
+use super::cache::Cache;
 use super::keys::Go;
 use super::layout::{self, Frame, Opts};
 use super::nav::{self, Dir, Target, Tree as _};
@@ -82,6 +85,8 @@ pub struct Model {
     observed: BTreeMap<WinId, Frame>,
     /// Floats moved to another screen, waiting for the next `moves`.
     pub(super) pending: Vec<(WinId, Rect)>,
+    /// Tiles out of their tree and closed windows, with their places.
+    cache: Cache,
 }
 
 impl Model {
@@ -99,6 +104,7 @@ impl Model {
             asked: BTreeMap::new(),
             observed: BTreeMap::new(),
             pending: vec![],
+            cache: Cache::default(),
         }
     }
 
@@ -134,6 +140,10 @@ impl Model {
     /// Forget window `w` (it closed). When it had focus, focus goes to the window focused
     /// before it on the focused workspace, returned for the caller to focus.
     pub fn remove(&mut self, w: WinId) -> Option<WinId> {
+        if let (Some(ws), Some(kind)) = (self.ws.workspace_of(w), self.kind(w)) {
+            self.cache.leave(&mut self.trees[ws.number() - 1], ws, w);
+            self.cache.close(w, ws, kind);
+        }
         self.pids.remove(&w);
         self.asked.remove(&w);
         self.observed.remove(&w);
@@ -162,13 +172,26 @@ impl Model {
         if std::mem::take(&mut self.recheck) {
             self.recheck_kinds(world.windows, world.regular);
         }
+        let mut tiles = vec![];
         for w in world.windows {
-            match self.kinds.get(&w.id) {
-                Some(Kind::Tile) => self.retile(w),
-                Some(_) => {}
-                None if world.mouse_down => {}
+            let kind = match self.kinds.get(&w.id) {
+                None if world.mouse_down => None,
                 None => self.add(w, !(world.regular)(w.app.pid)),
+                known => known.copied(),
+            };
+            if kind == Some(Kind::Tile) {
+                tiles.push(w);
             }
+        }
+        // Tiles leave first, then the rest rejoin, the last to leave first.
+        let (mut back, out): (Vec<&WinInfo>, _) = tiles.into_iter().partition(|w| laid_out(w));
+        for w in out {
+            self.retile(w);
+        }
+        self.leave_absent(world.windows);
+        self.cache.order(&mut back, |w| w.id);
+        for w in back {
+            self.retile(w);
         }
         let native = world.front.and_then(|pid| {
             world.windows.iter().find(|w| w.app.pid == pid && w.focus.focused).map(|w| w.id)
@@ -181,19 +204,23 @@ impl Model {
         }
     }
 
-    fn add(&mut self, w: &WinInfo, accessory: bool) {
-        let kind = self.rules.kind(&facts(w, accessory));
-        if kind == Kind::Popup {
-            return;
-        }
-        let bundle = w.app.bundle_id.as_deref().unwrap_or_default();
-        let ws = self.rules.pin(bundle).unwrap_or(self.ws.focused());
+    /// Manage new window `w`: its kind, None for a popup. One that closed and came back
+    /// keeps its workspace and kind.
+    fn add(&mut self, w: &WinInfo, accessory: bool) -> Option<Kind> {
+        let (ws, kind) = if let Some(known) = self.cache.reopen(w.id) {
+            known
+        } else {
+            let kind = self.rules.kind(&facts(w, accessory));
+            if kind == Kind::Popup {
+                return None;
+            }
+            let bundle = w.app.bundle_id.as_deref().unwrap_or_default();
+            (self.rules.pin(bundle).unwrap_or(self.ws.focused()), kind)
+        };
         self.ws.put(w.id, ws);
         self.kinds.insert(w.id, kind);
         self.pids.insert(w.id, w.app.pid);
-        if kind == Kind::Tile {
-            self.retile(w);
-        }
+        Some(kind)
     }
 
     /// Each managed window's kind by the rules now: a tile that turns float leaves its tree,
@@ -215,14 +242,27 @@ impl Model {
         }
     }
 
-    /// Put tile `w` in its workspace's tree, or take it out, as it is laid out or not.
+    /// Put tile `w` in its workspace's tree, back where it sat, or take it out, as it is
+    /// laid out or not.
     pub(super) fn retile(&mut self, w: &WinInfo) {
         let Some(ws) = self.ws.workspace_of(w.id) else { return };
-        let tree = self.tree_mut(ws);
-        if laid_out(w) {
-            tree.insert(w.id);
-        } else {
-            tree.remove(w.id);
+        let tree = &mut self.trees[ws.number() - 1];
+        if !laid_out(w) {
+            self.cache.leave(tree, ws, w.id);
+        } else if !tree.contains(w.id) {
+            self.cache.rejoin(tree, ws, w.id);
+        }
+    }
+
+    /// Tiles winman does not report leave their trees, so their workspaces show no hole
+    /// (flick-8f117e); they rejoin when it reports them again.
+    fn leave_absent(&mut self, windows: &[WinInfo]) {
+        let reported = |w: &WinId| windows.iter().any(|i| i.id == *w);
+        let tiles = self.kinds.iter().filter(|(w, k)| **k == Kind::Tile && !reported(w));
+        for w in tiles.map(|(w, _)| *w).collect::<Vec<_>>() {
+            if let Some(ws) = self.ws.workspace_of(w) {
+                self.cache.leave(&mut self.trees[ws.number() - 1], ws, w);
+            }
         }
     }
 
@@ -241,10 +281,11 @@ impl Model {
         let t = self.tree(ws);
         let mut n = nav::Tree::root(t);
         while t.window(n).is_none() {
-            n = match t.recent(n) {
-                Some(next) => next,
-                None => return self.ws.windows_on(ws).into_iter().find(|w| !t.contains(*w)),
+            let Some(next) = t.recent(n) else {
+                let float = |w: &WinId| self.kind(*w) == Some(Kind::Float);
+                return self.ws.windows_on(ws).into_iter().find(float);
             };
+            n = next;
         }
         t.window(n)
     }

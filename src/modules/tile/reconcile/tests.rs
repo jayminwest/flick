@@ -138,6 +138,30 @@ fn a_tile_leaves_its_tree_while_minimized_full_screen_or_hidden() {
 }
 
 #[test]
+fn an_apps_windows_go_back_to_their_places_when_it_is_unhidden() {
+    let mut m = model();
+    let mut windows = vec![win(1, 10), win(2, 20), win(3, 20), win(4, 40)];
+    m.update(world(&windows, None));
+    m.focus_window(4);
+    windows[1].app.hidden = true;
+    windows[2].app.hidden = true;
+    m.update(world(&windows, None));
+    assert_eq!(tiles(&m, 1), [1, 4]);
+    windows[1].app.hidden = false;
+    windows[2].app.hidden = false;
+    m.update(world(&windows, None));
+    assert_eq!(tiles(&m, 1), [1, 2, 3, 4]);
+    // Full screen and back, and a window winman loses for a while.
+    windows[0].fullscreen = true;
+    m.update(world(&windows, None));
+    m.update(world(&windows[1..], None));
+    assert_eq!(tiles(&m, 1), [2, 3, 4]);
+    windows[0].fullscreen = false;
+    m.update(world(&windows, None));
+    assert_eq!(tiles(&m, 1), [1, 2, 3, 4]);
+}
+
+#[test]
 fn focus_follows_changes_macos_reports() {
     let mut m = model();
     let mut windows = vec![focused(win(1, 10)), win(2, 20), win(3, 30)];
