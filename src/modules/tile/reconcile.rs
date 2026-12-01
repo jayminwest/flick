@@ -68,6 +68,8 @@ pub struct Model {
     rules: Rules,
     /// Every window tile manages, as a tile or a float.
     pub(super) kinds: BTreeMap<WinId, Kind>,
+    /// Windows whose kind the user set (the prefix's f): a rules re-check leaves them.
+    pub(super) by_hand: BTreeSet<WinId>,
     /// The app of each managed window.
     pids: BTreeMap<WinId, i32>,
     /// The rules changed (a reload): the next `update` re-checks every window's kind.
@@ -89,6 +91,7 @@ impl Model {
             trees: vec![Tree::default(); COUNT],
             rules,
             kinds: BTreeMap::new(),
+            by_hand: BTreeSet::new(),
             pids: BTreeMap::new(),
             recheck: false,
             focus: None,
@@ -135,6 +138,7 @@ impl Model {
         self.asked.remove(&w);
         self.observed.remove(&w);
         self.kinds.remove(&w);
+        self.by_hand.remove(&w);
         self.ws.remove(w);
         self.trees.iter_mut().for_each(|t| {
             t.remove(w);
@@ -197,7 +201,9 @@ impl Model {
     /// keeps its kind, so it stays on its workspace.
     fn recheck_kinds(&mut self, windows: &[WinInfo], regular: fn(i32) -> bool) {
         for w in windows {
-            let Some(&was) = self.kinds.get(&w.id) else { continue };
+            let Some(&was) = self.kinds.get(&w.id).filter(|_| !self.by_hand.contains(&w.id)) else {
+                continue;
+            };
             let kind = self.rules.kind(&facts(w, !regular(w.app.pid)));
             if kind == was || kind == Kind::Popup {
                 continue;

@@ -155,11 +155,13 @@ impl Model {
     }
 
     /// Float the focused window, or tile it when it floats; returns its new kind. A float
-    /// that tiles joins its workspace's tree; a tile that floats keeps its frame.
+    /// that tiles joins its workspace's tree; a tile that floats keeps its frame. A reload's
+    /// rules re-check keeps a kind set this way.
     pub fn toggle_float(&mut self, windows: &[WinInfo]) -> Option<Kind> {
         let w = self.here()?;
         let kind = if self.kind(w)? == Kind::Tile { Kind::Float } else { Kind::Tile };
         self.kinds.insert(w, kind);
+        self.by_hand.insert(w);
         match windows.iter().find(|i| i.id == w) {
             Some(info) if kind == Kind::Tile => self.retile(info),
             _ => {

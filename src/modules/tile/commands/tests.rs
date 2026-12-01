@@ -173,6 +173,25 @@ fn zoom_float_and_close_act_on_the_focused_window() {
     assert_eq!(run(&mut m, Action::Close, &windows), Done { close: Some(1), ..Done::said("closed 1") });
 }
 
+#[test]
+fn a_kind_set_by_hand_survives_a_reload() {
+    let windows = [win(1), dialog(2), win(3)];
+    let mut m = model(&windows);
+    m.focus_window(1);
+    run(&mut m, Action::Float, &windows);
+    m.focus_window(2);
+    run(&mut m, Action::Float, &windows);
+    assert_eq!((m.kind(1), m.kind(2)), (Some(Kind::Float), Some(Kind::Tile)));
+    let screens = m.workspaces().screens().to_vec();
+    m.configure(Default::default(), Rules::default());
+    m.update(World { windows: &windows, front: None, mouse_down: false, screens, regular: |_| true });
+    assert_eq!((m.kind(1), m.kind(2), m.kind(3)), (Some(Kind::Float), Some(Kind::Tile), Some(Kind::Tile)));
+    assert_eq!(tiles(&m, 1), [3, 2]);
+    // A window that closes forgets it.
+    m.remove(1);
+    assert!(!m.by_hand.contains(&1));
+}
+
 /// `(1 over 2) | (3 over 4)`, with 1 focused.
 fn two_by_two() -> (Model, [WinInfo; 4]) {
     let windows = [win(1), win(2), win(3), win(4)];
