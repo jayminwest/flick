@@ -53,7 +53,7 @@ impl Model {
                 _ => {}
             }
         }
-        self.resize(windows);
+        self.drag_resize(windows);
     }
 
     /// The window the user drags, if any.
@@ -81,7 +81,7 @@ impl Model {
     /// The button went up: a drag ends, with a drop when it moved the window, and the window
     /// is asked into its tile again.
     fn release(&mut self, windows: &[WinInfo], cursor: Option<(f64, f64)>) {
-        self.resize(windows);
+        self.drag_resize(windows);
         let Some(d) = self.drag.take() else { return };
         self.asked.remove(&d.id);
         let Some(at) = cursor.filter(|_| !d.resized) else { return };
@@ -97,7 +97,7 @@ impl Model {
 
     /// A resize drag goes on: the dragged tile's tree is its tree from before the drag with
     /// each side that moved more than `SLOP` moved there too.
-    fn resize(&mut self, windows: &[WinInfo]) {
+    fn drag_resize(&mut self, windows: &[WinInfo]) {
         let Some(d) = self.drag.as_ref().filter(|d| d.resized) else { return };
         let (id, Some(from)) = (d.id, d.from) else { return };
         let (Some(w), Some(ws)) = (windows.iter().find(|w| w.id == id), self.ws.workspace_of(id)) else { return };

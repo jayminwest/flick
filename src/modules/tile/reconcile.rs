@@ -5,7 +5,8 @@
 //!   pinned workspace, else the focused one, as a float or a tile in that workspace's tree.
 //!   A popup goes through them again at each sync and joins once it passes (a window that
 //!   gets its title or buttons late; `AeroSpace` `normalizeLayoutReason.swift`). A reload
-//!   re-checks every window's kind (`configure`): a tile can turn float and back.
+//!   re-checks every window's kind and moves the windows of an app whose pin changed
+//!   (`reload`).
 //! - A native tab that takes over a window's id keeps the window's place (`tabs`).
 //!   A new window is not taken while the left mouse button is down (a tab being dragged out
 //!   of its window, `AeroSpace` `MacApp.swift`); the next sync takes it.
@@ -16,8 +17,10 @@
 //! - Focus comes from macOS (`AeroSpace` `focusCache.swift`): only a change of the window
 //!   macOS reports focused moves tile's focus, so a sync that reads winman's cache before a
 //!   focus request landed does not undo it. Focusing a window on another screen focuses that
-//!   screen's workspace. A focused window that closes hands focus to the window focused
-//!   before it on the focused workspace (`MacWindow.swift`).
+//!   screen's workspace; focusing one on a hidden workspace (cmd-Tab, a Dock click) shows that
+//!   workspace (`follow`). A focused window that closes hands focus to the window focused
+//!   before it on the focused workspace (`MacWindow.swift`), and macOS's own pick, made in
+//!   the same sync, does not switch workspaces.
 //! - `moves`: every visible workspace's tree is laid out in its screen's area; the windows
 //!   of visible workspaces come back from their corner and the rest are parked.
 
@@ -65,24 +68,30 @@ pub struct Switched {
 
 #[derive(Clone, Debug)]
 pub struct Model {
-    ws: Workspaces,
+    pub(super) ws: Workspaces,
     /// One tree per workspace, workspace 1 first.
     trees: Vec<Tree>,
     rules: Rules,
     /// Every window tile manages, as a tile or a float.
-    kinds: BTreeMap<WinId, Kind>,
+    pub(super) kinds: BTreeMap<WinId, Kind>,
+    /// Windows whose kind the user set (the prefix's f): a rules re-check leaves them.
+    pub(super) by_hand: BTreeSet<WinId>,
     /// The app of each managed window.
     pids: BTreeMap<WinId, i32>,
-    /// The rules changed (a reload): the next `update` re-checks every window's kind.
-    recheck: bool,
-    focus: Option<WinId>,
+    /// The rules the last `update` used, while a reload's are new: the next `update`
+    /// re-checks every window's kind and moves the windows of re-pinned apps.
+    synced: Option<Rules>,
+    pub(super) focus: Option<WinId>,
     /// The focused window macOS reported last.
     native: Option<WinId>,
+    /// The focused window closed in this sync: a focus change macOS reports now is its own
+    /// pick of the next window, which must not switch workspaces.
+    closed_focus: bool,
     /// The frame tile last set on each window, and the one each had at the last `moves`.
     asked: BTreeMap<WinId, Frame>,
     observed: BTreeMap<WinId, Frame>,
     /// Floats moved to another screen, waiting for the next `moves`.
-    pending: Vec<(WinId, Rect)>,
+    pub(super) pending: Vec<(WinId, Rect)>,
     /// Tiles out of their tree and closed windows, with their places.
     cache: Cache,
     /// The window the user drags with the mouse (`mouse`).
@@ -96,24 +105,18 @@ impl Model {
             trees: vec![Tree::default(); COUNT],
             rules,
             kinds: BTreeMap::new(),
+            by_hand: BTreeSet::new(),
             pids: BTreeMap::new(),
-            recheck: false,
+            synced: None,
             focus: None,
             native: None,
+            closed_focus: false,
             asked: BTreeMap::new(),
             observed: BTreeMap::new(),
             pending: vec![],
             cache: Cache::default(),
             drag: None,
         }
-    }
-
-    /// New pins and rules (a reload). Windows keep their workspaces; the next `update`
-    /// re-checks their kinds.
-    pub fn configure(&mut self, pins: [Vec<Match>; COUNT], rules: Rules) {
-        self.ws.set_pins(pins);
-        self.rules = rules;
-        self.recheck = true;
     }
 
     pub fn workspaces(&self) -> &Workspaces {
@@ -124,7 +127,7 @@ impl Model {
         &self.trees[ws.number() - 1]
     }
 
-    fn tree_mut(&mut self, ws: Ws) -> &mut Tree {
+    pub(super) fn tree_mut(&mut self, ws: Ws) -> &mut Tree {
         &mut self.trees[ws.number() - 1]
     }
 
@@ -148,6 +151,7 @@ impl Model {
         self.asked.remove(&w);
         self.observed.remove(&w);
         self.kinds.remove(&w);
+        self.by_hand.remove(&w);
         if self.dragged() == Some(w) {
             self.drag = None;
         }
@@ -158,6 +162,7 @@ impl Model {
         if self.focus != Some(w) {
             return None;
         }
+        self.closed_focus = true;
         self.focus = self.recent(self.ws.focused());
         if let Some(next) = self.focus {
             self.focus_window(next);
@@ -171,9 +176,7 @@ impl Model {
         if world.screens != self.ws.screens() {
             self.ws.set_screens(world.screens);
         }
-        if std::mem::take(&mut self.recheck) {
-            self.recheck_kinds(world.windows, world.regular);
-        }
+        self.reload(world.windows, world.regular);
         let mut tiles = vec![];
         for w in world.windows {
             let kind = match self.kinds.get(&w.id) {
@@ -195,14 +198,28 @@ impl Model {
         for w in back {
             self.retile(w);
         }
-        let native = world.front.and_then(|pid| {
-            world.windows.iter().find(|w| w.app.pid == pid && w.focus.focused).map(|w| w.id)
-        });
-        if native != self.native {
-            self.native = native;
-            if let Some(w) = native {
+        self.follow(world.windows, world.front);
+        self.closed_focus = false;
+    }
+
+    /// Follow the window macOS reports focused in the front app, when that changed. One on a
+    /// hidden workspace shows that workspace first (cmd-Tab, a Dock click, the switcher), unless
+    /// it is macOS's pick after the focused window closed: tile focuses its own pick then.
+    pub fn follow(&mut self, windows: &[WinInfo], front: Option<i32>) {
+        let native = front.and_then(|pid| windows.iter().find(|w| w.app.pid == pid && w.focus.focused).map(|w| w.id));
+        if native == self.native {
+            return;
+        }
+        self.native = native;
+        let Some(w) = native else { return };
+        let hidden = self.ws.workspace_of(w).filter(|ws| self.ws.screen_of(*ws).is_none());
+        match hidden {
+            Some(_) if self.closed_focus => {}
+            Some(ws) => {
+                self.ws.switch(ws);
                 self.focus_window(w);
             }
+            None => self.focus_window(w),
         }
     }
 
@@ -225,26 +242,9 @@ impl Model {
         Some(kind)
     }
 
-    /// Each managed window's kind by the rules now: a tile that turns float leaves its tree,
-    /// a float that turns tile joins it (`update` puts it in). One the rules now call a popup
-    /// keeps its kind, so it stays on its workspace.
-    fn recheck_kinds(&mut self, windows: &[WinInfo], regular: fn(i32) -> bool) {
-        for w in windows {
-            let Some(&was) = self.kinds.get(&w.id) else { continue };
-            let kind = self.rules.kind(&facts(w, !regular(w.app.pid)));
-            if kind == was || kind == Kind::Popup {
-                continue;
-            }
-            self.kinds.insert(w.id, kind);
-            self.trees.iter_mut().for_each(|t| {
-                t.remove(w.id);
-            });
-        }
-    }
-
     /// Put tile `w` in its workspace's tree, back where it sat, or take it out, as it is
     /// laid out or not.
-    fn retile(&mut self, w: &WinInfo) {
+    pub(super) fn retile(&mut self, w: &WinInfo) {
         let Some(ws) = self.ws.workspace_of(w.id) else { return };
         let tree = &mut self.trees[ws.number() - 1];
         if !laid_out(w) {
@@ -266,8 +266,8 @@ impl Model {
         }
     }
 
-    /// Window `w` has focus. On a workspace that is not visible it changes nothing
-    /// (flick-0ae1 switches there).
+    /// Window `w` has focus. On a workspace that is not visible it changes nothing (`follow`
+    /// switches there first).
     pub fn focus_window(&mut self, w: WinId) {
         let Some(ws) = self.ws.workspace_of(w) else { return };
         let Some(screen) = self.ws.screen_of(ws) else { return };
@@ -277,7 +277,7 @@ impl Model {
     }
 
     /// The window focused last on `ws`: its tree's, else its first float.
-    fn recent(&self, ws: Ws) -> Option<WinId> {
+    pub(super) fn recent(&self, ws: Ws) -> Option<WinId> {
         let t = self.tree(ws);
         let mut n = nav::Tree::root(t);
         while t.window(n).is_none() {
@@ -311,7 +311,7 @@ impl Model {
     }
 
     /// The focused window on the focused workspace.
-    fn here(&self) -> Option<WinId> {
+    pub(super) fn here(&self) -> Option<WinId> {
         self.focus.filter(|w| self.ws.workspace_of(*w) == Some(self.ws.focused()))
     }
 
@@ -452,7 +452,7 @@ fn button(b: winman::Button) -> rules::Button {
 }
 
 /// Some screen sits above another (their x ranges overlap).
-fn stacked(screens: &[Screen]) -> bool {
+pub(super) fn stacked(screens: &[Screen]) -> bool {
     screens.iter().any(|a| {
         let (a, x) = (a.area, |b: Rect| a.area.x < b.x + b.w && b.x < a.area.x + a.area.w);
         screens.iter().any(|b| x(b.area) && a.y + a.h <= b.area.y)
@@ -460,12 +460,12 @@ fn stacked(screens: &[Screen]) -> bool {
 }
 
 /// `f`'s size (no bigger than `area`), centred in `area`.
-fn centred(f: Rect, area: Rect) -> Rect {
+pub(super) fn centred(f: Rect, area: Rect) -> Rect {
     let (w, h) = (f.w.min(area.w), f.h.min(area.h));
     Rect { x: area.x + (area.w - w) / 2.0, y: area.y + (area.h - h) / 2.0, w, h }
 }
 
-fn frame(r: Rect) -> Frame {
+pub(super) fn frame(r: Rect) -> Frame {
     let round = |v: f64| v.round() as i32;
     Frame { x: round(r.x), y: round(r.y), w: round(r.w), h: round(r.h) }
 }
@@ -475,6 +475,7 @@ fn rect(f: Frame) -> Rect {
 }
 
 mod mouse;
+mod reload;
 mod tabs;
 #[cfg(test)]
 mod tests;

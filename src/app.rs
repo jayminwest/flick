@@ -7,6 +7,7 @@ mod screen;
 mod toggle;
 
 use std::cell::RefCell;
+use std::mem::ManuallyDrop;
 
 use crate::config::{self, Config};
 use crate::control;
@@ -61,7 +62,12 @@ pub struct State {
 }
 
 thread_local! {
-    static STATE: RefCell<Option<State>> = const { RefCell::new(None) };
+    /// Never dropped. At exit (quit, SIGTERM, `main` returning) thread-locals go in an order
+    /// nobody picks, and a module's `Drop` would touch platform ones already gone, which aborts
+    /// with "thread local panicked on drop" (flick-cab08d). Quit cleanup runs before exit, in
+    /// `platform::app::on_terminate` hooks; a module's `Drop` is for a reload that removes it.
+    static STATE: ManuallyDrop<RefCell<Option<State>>> =
+        const { ManuallyDrop::new(RefCell::new(None)) };
 }
 
 /// Run `f` on the state, then apply the hotkey layers modules asked for in it.
@@ -491,5 +497,52 @@ mod tests {
         let error = error.unwrap();
         assert!(error.ends_with(": [window] enabled: expected true or false"), "{error}");
         assert!(registry.into_modules().iter().any(|m| m.id() == "window"));
+    }
+
+    thread_local! {
+        /// First touched after `STATE`, so it goes first at thread exit.
+        static LATER: RefCell<String> = const { RefCell::new(String::new()) };
+    }
+
+    /// A module whose teardown touches a platform thread-local, as keys, tile and activity do.
+    struct Probe;
+
+    impl crate::core::Module for Probe {
+        fn id(&self) -> &'static str {
+            "probe"
+        }
+    }
+
+    impl Drop for Probe {
+        fn drop(&mut self) {
+            LATER.with(|l| l.borrow_mut().push_str("dropped"));
+        }
+    }
+
+    #[test]
+    fn exit_drops_no_module() {
+        // A thread's exit runs its thread-local destructors as the process's exit does for
+        // the main thread. Dropping `Probe` then would abort the test run (flick-cab08d).
+        std::thread::spawn(|| {
+            let state = State {
+                screen: Screen::Root,
+                registry: Registry::new(vec![Box::new(Probe)]),
+                env: Env {
+                    config: Config::default(),
+                    store: Store::in_memory(),
+                    ranker: Ranker::new(),
+                },
+                results: vec![],
+                selected: 0,
+                scroll: 0,
+                status: None,
+                held: None,
+                config_error: None,
+            };
+            STATE.with(|s| *s.borrow_mut() = Some(state));
+            LATER.with(|l| l.borrow_mut().clear());
+        })
+        .join()
+        .unwrap();
     }
 }

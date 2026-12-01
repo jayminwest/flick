@@ -117,7 +117,7 @@ screens = ["built-in"]
 [[tile.workspaces]]                  # 3: the DELL, else the other of two screens
 screens = ["DELL", "secondary"]
 
-[tile.pins]                          # new windows of these apps open there
+[tile.pins]                          # these apps' windows open there (a reload moves open ones)
 "com.tinyspeck.slackmacgap" = 5
 "com.spotify.client" = 6
 
@@ -125,9 +125,30 @@ screens = ["DELL", "secondary"]
 ws-back = "cmd+ctrl+alt+shift+Tab"
 ```
 
+Default hotkeys, on Hyper: H/J/K/L focus the window that way (across to the next screen at the edge), 1-8 a workspace, N/P the next or previous one, Tab the last one, arrows move the focused window to the display that way.
+
+Hyper+; is the prefix: press one more key (Caps Lock may stay held), or Esc to cancel. It acts on the focused window:
+
+| Key | Does |
+| --- | --- |
+| H/J/K/L (also with Ctrl) | swap the window with the one that way |
+| Shift+H/J/K/L | join it with the window that way in a new split (release Caps Lock first) |
+| 1-8 | send the window to that workspace; focus stays here |
+| S / T | stack (one window over the others) / tiles; again flips the orientation |
+| Z | zoom: the window takes the whole workspace; again gives its tile back |
+| F | float, or tile again |
+| X | close the window |
+| = | balance sizes |
+| Backspace | reset the workspace's layout (flatten it) |
+| R | resize mode: H/L narrower or wider, J/K taller or shorter, 50 px a press; Esc or Enter ends it |
+
+The prefix keys are fixed; `[tile.keys] prefix` moves or unbinds Hyper+; itself.
+
+From a shell: `flick tile focus <left|down|up|right>`, `flick tile ws <1-8|next|prev|back>`, `flick tile move-display <dir>`, `flick tile swap|join <dir>`, `flick tile send <1-8>`, `flick tile stack|tiles|zoom|float|close|balance|reset`, `flick tile resize <narrower|wider|taller|shorter>`, `flick tile ls [--json]` (each workspace's tree) and `flick tile restore` (every window back on the focused workspace). Peers may only use `ls`.
+
 With the mouse: drop a tile on another tile to swap them, or on a tile on another screen to put it there, before or after that tile by the half you drop it on. Drag a tile's edge to resize it; its neighbours give or take the room and keep it. Release the button and the window snaps into its tile. A float dropped on another screen joins the workspace shown there.
 
-Default hotkeys, on Hyper: H/J/K/L focus the window that way (across to the next screen at the edge), 1-8 a workspace, N/P the next or previous one, Tab the last one, arrows move the focused window to the display that way. From a shell: `flick tile focus <left|down|up|right>`, `flick tile ws <1-8|next|prev|back>`, `flick tile move-display <dir>`, `flick tile ls [--json]` (each workspace's tree) and `flick tile restore` (every window back on the focused workspace). Peers may only use `ls`.
+Focus follows macOS: cmd-Tab, a Dock click or a click on a window of a hidden workspace shows that workspace.
 
 ## Launcher appearance
 

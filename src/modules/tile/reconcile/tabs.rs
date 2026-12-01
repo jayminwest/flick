@@ -36,6 +36,9 @@ impl Model {
     /// Window `old`'s id is now `new`.
     fn rename(&mut self, old: WinId, new: WinId) {
         rekey(&mut self.kinds, old, new);
+        if self.by_hand.remove(&old) {
+            self.by_hand.insert(new);
+        }
         rekey(&mut self.pids, old, new);
         rekey(&mut self.asked, old, new);
         rekey(&mut self.observed, old, new);

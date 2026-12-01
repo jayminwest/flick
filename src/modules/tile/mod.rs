@@ -5,9 +5,10 @@
 //! (`tree`) laid out in its screen's area (`layout`), plus floats. winman reports every
 //! window; each change posts `ModuleChanged`, and `sync` catches up: `park` keeps the
 //! crash-safe record of parked windows, `reconcile` updates the model (rules, pins, focus
-//! from macOS) and says which windows to place, bring back and park. Hotkeys and verbs
-//! (`keys`) focus the window that way (`nav`), switch workspaces and move a window to
-//! another display. `tile ls` shows the trees (`ls`). A mouse drag of the focused window
+//! from macOS) and says which windows to place, bring back and park. Hotkeys, the prefix and
+//! resize layers, and verbs (`keys`) run actions (`commands`): focus the window that way
+//! (`nav`), switch workspaces, move a window to another display, and the prefix commands on
+//! the focused window. `tile ls` shows the trees (`ls`). A mouse drag of the focused window
 //! swaps, moves or resizes tiles (`reconcile::mouse`), from winman's drained changes.
 //!
 //! Hiding parks a window 1 px inside a screen corner (`platform::winman::hide`). Crash
@@ -17,6 +18,7 @@
 //! exists as winman reports it. Real platform calls sit behind `wire::Hooks`.
 
 mod cache;
+mod commands;
 mod keys;
 pub mod layout;
 mod ls;
@@ -29,7 +31,6 @@ mod store;
 mod suspend;
 #[cfg(test)]
 mod tests;
-#[cfg_attr(not(test), expect(dead_code, reason = "tile's prefix commands (flick-c2ea) use the rest"))]
 pub mod tree;
 mod wire;
 #[cfg_attr(not(test), expect(dead_code, reason = "tile's later steps use the rest"))]
@@ -43,6 +44,7 @@ use std::time::{Duration, Instant};
 
 use crate::config::Section;
 use crate::core::store::Store;
+use crate::core::layer::Layer;
 use crate::core::{Binding, Cx, Event, ListView, Module, unknown_verb};
 use crate::platform::Rect;
 use crate::platform::winman::{Change, WinInfo};
@@ -229,32 +231,28 @@ impl Tile {
         if !self.running {
             return Err(NOT_RUNNING.into());
         }
+        if let Action::Arm(mode) = action {
+            cx.arm_layer(mode.layer());
+            return Ok(String::new());
+        }
         let at = Instant::now();
         let windows = (self.hooks.snapshot)();
+        // A focus change macOS reported before this key, not yet synced, happened first.
+        self.model.follow(&windows, (self.hooks.front)());
         let before = self.model.clone();
-        let (said, focus, switched) = match action {
-            Action::Focus(dir) => match self.model.focus_dir(dir) {
-                Some(w) => (format!("focused {w}"), Some(w), false),
-                None => ("no window that way".into(), None, false),
-            },
-            Action::Workspace(go) => match self.model.switch(go) {
-                Some(s) => (String::new(), s.focus, true),
-                None => (String::new(), None, false),
-            },
-            Action::MoveDisplay(dir) => match self.model.move_display(dir, &windows) {
-                Some(w) => (format!("moved {w}"), Some(w), false),
-                None => ("no window or no display that way".into(), None, false),
-            },
-        };
+        let done = commands::run(&mut self.model, action, &windows);
         let applied = self.apply(&windows, cx).inspect_err(|_| self.model = before)?;
-        if let Some(w) = focus {
+        if let Some(w) = done.close {
+            (self.hooks.close)(w);
+        }
+        if let Some(w) = done.focus {
             (self.hooks.focus)(w);
         }
         let n = self.model.workspaces().focused().number();
         if !matches!(action, Action::Workspace(_)) {
-            return Ok(said);
+            return Ok(done.said);
         }
-        if switched {
+        if done.switched {
             let windows = applied.shown + applied.hidden;
             self.switching = Some(Switching { to: n, at, windows, batches: applied.batches });
             self.report();
@@ -368,9 +366,14 @@ impl Module for Tile {
         false
     }
 
-    /// Hyper+h/j/k/l, 1-8, n, p, Tab and arrows, each overridable in `[tile.keys]`.
+    /// Hyper+h/j/k/l, 1-8, n, p, Tab, arrows and ;, each overridable in `[tile.keys]`.
     fn hotkeys(&self) -> Vec<Binding> {
         keys::bindings(&self.keys)
+    }
+
+    /// The prefix (Hyper+;) and resize mode (its r).
+    fn layers(&self) -> Vec<Layer> {
+        keys::layers()
     }
 
     fn hotkey(&mut self, key: &str, cx: &mut Cx) -> Option<ListView> {
@@ -387,15 +390,17 @@ impl Module for Tile {
         match args {
             [v] if v == "ls" => self.ls(cx.json),
             [v] if v == "restore" => self.restore(cx),
-            [v, d] if v == "focus" => self.act(Action::Focus(keys::dir(d)?), cx),
-            [v, n] if v == "ws" => self.act(Action::Workspace(keys::go(n)?), cx),
-            [v, d] if v == "move-display" => self.act(Action::MoveDisplay(keys::dir(d)?), cx),
-            _ => Err(unknown_verb(ID, args)),
+            _ => match keys::verb(args) {
+                Some(action) => self.act(action?, cx),
+                None => Err(unknown_verb(ID, args)),
+            },
         }
     }
 
     fn verbs(&self) -> &'static str {
         "tile ls [--json] | tile focus <dir> | tile ws <n|next|prev|back> | \
-         tile move-display <dir> | tile restore"
+         tile move-display <dir> | tile swap|join <dir> | tile send <n> | \
+         tile stack|tiles|zoom|float|close|balance|reset | \
+         tile resize narrower|wider|taller|shorter | tile restore"
     }
 }

@@ -71,6 +71,9 @@ a listener, a worker thread) takes it down in `Drop`. Guard that with the module
 up" state, so a never-started instance does nothing. Modules with a `Drop`: `activity`,
 `kota`, `keys`, `remote`, `herdr`, `llm`, `tile` (puts every parked window back, then
 `winman::stop`).
+Quit never drops a module: the controller's state lives until the process ends
+(flick-cab08d), so anything a module must undo when Flick quits (menu, `quit`, SIGTERM) goes
+in an `app::on_terminate` hook, as `tile`, `keys` and `activity` do.
 State in the store (e.g. `activity`'s recording flag) stays for a module enabled again.
 
 `Cx` gives a module `query` (the search field text; `""` for events, hotkeys and commands),
@@ -749,8 +752,11 @@ writes a commented default (`DEFAULT_CONFIG`).
   name, first found wins, else the built-in screen; none: the focused screen), `[tile.pins]`
   (bundle id = workspace 1-8 its new windows open on), `float` (bundle ids added to the
   built-in floats) and `[tile.keys]` (action slug = hotkey spec, `""` unbinds; defaults are
-  Hyper+h/j/k/l, 1-8, n, p, Tab and arrows). Nothing else: no gaps, normalization options or
-  modes. A reload keeps every window's workspace and kind; new pins re-home the screens.
+  Hyper+h/j/k/l, 1-8, n, p, Tab, arrows and `prefix` Hyper+;). The prefix and resize layers
+  (`tile-prefix`, `tile-resize`, flick-c2ea, flick-85f1) have fixed keys. Nothing else: no gaps, normalization options or
+  modes. A reload re-checks every window's kind (tile or float) and moves the open windows of an
+  app whose `[tile.pins]` workspace changed (a pin removed moves nothing); every other window
+  keeps its workspace, and new screen pins re-home the screens.
 - A module reads its table with `section.get::<Settings>()` into a private type. Give the type
   `#[derive(Default, Deserialize)]` and `#[serde(default)]`. Errors start with `[<id>]: `.
 - `LEGACY` in `src/config.rs` is the only place that knows the old flat keys:
@@ -849,8 +855,8 @@ Protocol: `src/core/control.rs`. Server: `src/control/`. Client: `src/cli/`.
   never restarts this Mac's services or reads its logs), `sys window` (a peer never pops
   the fleet window on this Mac or writes its snapshot), `ext open|call` (a peer never pops
   the launcher on an extension's view or makes this Mac run an extension with a request of
-  its choosing; `ext ls|refresh` stay allowed), `tile ws|restore|focus|move-display` (a
-  peer never hides, moves or focuses this Mac's windows; `tile ls` stays allowed), and of `remote` only
+  its choosing; `ext ls|refresh` stay allowed), `tile ws|restore|focus|move-display|swap|join|send|stack|tiles|zoom|float|close|balance|reset|resize` (a
+  peer never hides, moves, closes or focuses this Mac's windows; `tile ls` stays allowed), and of `remote` only
   `remote status`. A table verb may be
   several words; it matches a prefix of the words after the module, so `message card press`
   is denied and `message card post` is not. `["events"]` needs `[remote] events = true`. Everything

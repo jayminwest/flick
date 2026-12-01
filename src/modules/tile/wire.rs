@@ -47,6 +47,8 @@ pub struct Hooks {
     pub cursor: fn() -> Option<(f64, f64)>,
     /// Focus a window: raise it and activate its app (`winman::focus`).
     pub focus: fn(WinId),
+    /// Press a window's close button (`winman::close`); its app may ask to save first.
+    pub close: fn(WinId),
     /// App `pid` is a regular (Dock) app (`workspace::is_regular`).
     pub regular: fn(i32) -> bool,
 }
@@ -68,6 +70,7 @@ pub const HOOKS: Hooks = Hooks {
     mouse_down: events::left_mouse_down,
     cursor: screens::cursor,
     focus: winman::focus,
+    close: winman::close,
     regular: workspace::is_regular,
 };
 
