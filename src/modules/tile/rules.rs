@@ -32,8 +32,33 @@ use super::workspace::Ws;
 /// The `AXSubrole` of a regular window.
 pub const STANDARD: &str = "AXStandardWindow";
 
-/// Apps whose windows always float: Flick's own panels and System Settings.
-const FLOAT: [&str; 2] = ["com.jayminwest.flick", "com.apple.systempreferences"];
+/// Apps whose windows always float: Flick's own panels, System Settings, the iOS Simulator
+/// and Photo Booth.
+const FLOAT: [&str; 4] = [
+    "com.jayminwest.flick",
+    "com.apple.systempreferences",
+    "com.apple.iphonesimulator",
+    "com.apple.PhotoBooth",
+];
+
+const GHOSTTY: &str = "com.mitchellh.ghostty";
+const ONE_PASSWORD: &str = "com.1password.1password";
+const STEAM: &str = "com.valvesoftware.steam.helper";
+
+/// Windows their app places itself, by bundle id and `AXIdentifier`: Ghostty's quick
+/// terminal and Xcode's Open Quickly. Never managed.
+const SELF_PLACED: [(&str, &str); 2] = [
+    (GHOSTTY, "com.mitchellh.ghostty.quickTerminal"),
+    ("com.apple.dt.Xcode", "open_quickly"),
+];
+
+/// Firefox and its forks: a window whose minimize button is not enabled is Picture in Picture.
+const FIREFOX: [&str; 4] = [
+    "org.mozilla.firefox",
+    "org.mozilla.firefoxdeveloperedition",
+    "org.mozilla.nightly",
+    "app.zen-browser.zen",
+];
 
 /// Apps whose regular windows have no enabled fullscreen button, so that test would float
 /// them all: GIMP and Activity Monitor show none, Chrome re-enables it late on a dragged-out
@@ -50,7 +75,7 @@ const NO_FULLSCREEN_BUTTON: [&str; 12] = [
     "org.gnu.Emacs",
     "com.microsoft.VSCode",
     "com.vscodium",
-    "com.valvesoftware.steam.helper",
+    STEAM,
 ];
 
 /// Apps whose regular windows report a subrole other than `STANDARD`: qutebrowser says
@@ -67,12 +92,25 @@ pub enum Button {
 
 /// What the rules read from one window.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "independent yes/no readings of one window, not a state machine"
+)]
 pub struct Facts<'a> {
     /// The app's bundle id; empty when it has none.
     pub bundle: &'a str,
+    /// The app has no Dock icon (accessory activation policy). winman watches only regular
+    /// apps, so this holds only for an app that turned accessory after it was watched.
+    pub accessory: bool,
     /// `AXSubrole`, e.g. `STANDARD` or `AXDialog`.
     pub subrole: &'a str,
+    /// `AXIdentifier`; empty when it has none.
+    pub identifier: &'a str,
+    /// `AXTitle`; empty when it has none.
+    pub title: &'a str,
     pub fullscreen: Button,
+    pub close: Button,
+    pub minimize: Button,
     /// It has at least one of the close, minimize, zoom and fullscreen buttons.
     pub buttons: bool,
     /// It is focused or its app's main window.
@@ -127,19 +165,42 @@ impl Rules {
     }
 }
 
-/// No buttons, no focus and above the normal level: a context menu, tooltip or the
-/// screen-share indicator.
+/// Not a real window: one its app places itself (`SELF_PLACED`), one without a close button
+/// in an accessory app (a launcher or menu bar app's panel; Steam's real windows have none),
+/// or one with no buttons and no focus that sits above the normal level (a context menu, a
+/// tooltip) or has a nonstandard subrole and no title (the keyboard layout switch; the
+/// screen-share pill says "Window", in English).
 fn is_popup(f: &Facts) -> bool {
-    !f.buttons && !f.focused && !f.normal_level
+    if SELF_PLACED.contains(&(f.bundle, f.identifier)) {
+        return true;
+    }
+    if f.accessory && f.close == Button::Missing && f.bundle != STEAM {
+        return true;
+    }
+    let anonymous = f.subrole != STANDARD && (f.title.is_empty() || f.title == "Window");
+    !f.buttons && !f.focused && (!f.normal_level || anonymous)
 }
 
 /// A dialog floats: any subrole but `STANDARD` (file pickers, find bars, the login screen),
 /// or no enabled fullscreen button (windows not designed to be big: settings, About this
-/// Mac, copy progress), except in the apps known to report these wrongly.
+/// Mac, copy progress), except in the apps known to report these wrongly. Also 1Password's
+/// windows above the normal level (its quick access) and Firefox's Picture in Picture. A
+/// Ghostty window is a dialog only with an enabled close button and no enabled fullscreen
+/// button (its settings), so one with its title bar hidden still tiles.
 fn is_dialog(f: &Facts) -> bool {
-    let subrole = f.subrole != STANDARD && !NONSTANDARD_SUBROLE.contains(&f.bundle);
-    let small = f.fullscreen != Button::Enabled && !NO_FULLSCREEN_BUTTON.contains(&f.bundle);
-    subrole || small
+    if f.bundle == ONE_PASSWORD && !f.normal_level {
+        return true;
+    }
+    if f.subrole != STANDARD && !NONSTANDARD_SUBROLE.contains(&f.bundle) {
+        return true;
+    }
+    if FIREFOX.contains(&f.bundle) && f.minimize != Button::Enabled {
+        return true;
+    }
+    if f.bundle == GHOSTTY {
+        return f.fullscreen != Button::Enabled && f.close == Button::Enabled;
+    }
+    f.fullscreen != Button::Enabled && !NO_FULLSCREEN_BUTTON.contains(&f.bundle)
 }
 
 #[cfg(test)]

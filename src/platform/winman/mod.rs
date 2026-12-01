@@ -62,6 +62,11 @@ pub struct WinInfo {
     pub fullscreen: bool,
     /// The green full-screen button, as resizable document windows have.
     pub fullscreen_button: Button,
+    pub close_button: Button,
+    pub minimize_button: Button,
+    /// `AXIdentifier`, set by some apps on special windows (Ghostty's quick terminal, Xcode's
+    /// Open Quickly). None when the window has none.
+    pub identifier: Option<String>,
     /// The window has any title-bar button (close, minimize, zoom or full screen).
     pub title_buttons: bool,
     /// The window is its app's focused or main window.
@@ -137,10 +142,16 @@ impl Session {
         self.apps.get(&self.shared.pid_of(id)?)
     }
 
-    /// Start an app thread for `pid`, unless it is skipped or already has one. True when it
-    /// started one.
+    /// App `pid` has a thread that has not ended. A thread whose setup ran out of tries has
+    /// ended: the app is watched again on its next activation or mouse up.
+    fn watching(&self, pid: i32) -> bool {
+        self.apps.get(&pid).is_some_and(|app| !app.ended())
+    }
+
+    /// Start an app thread for `pid`, unless it is skipped or already has a live one (an
+    /// ended one is replaced). True when it started one.
     fn watch(&mut self, pid: i32, hidden: bool) -> bool {
-        if self.apps.contains_key(&pid) {
+        if self.watching(pid) {
             return false;
         }
         let bundle_id = workspace::app_identity(pid).and_then(|(id, _)| id);
@@ -157,7 +168,7 @@ impl Session {
 
     /// Watch app `pid` if it is regular and not watched yet, and queue `Launched`.
     fn adopt(&mut self, pid: i32, hidden: bool) {
-        if !self.apps.contains_key(&pid) && workspace::is_regular(pid) && self.watch(pid, hidden) {
+        if !self.watching(pid) && workspace::is_regular(pid) && self.watch(pid, hidden) {
             self.shared.push(Change::Launched(pid));
         }
     }

@@ -54,8 +54,9 @@ const WINDOW_NOTES: [&str; 6] =
 
 /// Title-bar buttons of a window, by attribute.
 const FULLSCREEN_BUTTON: &str = "AXFullScreenButton";
-const TITLE_BUTTONS: [&str; 4] =
-    ["AXCloseButton", "AXMinimizeButton", "AXZoomButton", FULLSCREEN_BUTTON];
+const CLOSE_BUTTON: &str = "AXCloseButton";
+const MINIMIZE_BUTTON: &str = "AXMinimizeButton";
+const TITLE_BUTTONS: [&str; 4] = [CLOSE_BUTTON, MINIMIZE_BUTTON, "AXZoomButton", FULLSCREEN_BUTTON];
 
 /// `AXObserverCallback`: observer, element, notification name, refcon.
 type Callback = unsafe extern "C" fn(CFTypeRef, CFTypeRef, CFTypeRef, *mut c_void);
@@ -224,6 +225,9 @@ impl Watched {
             minimized: ax::bool_attr(el, "AXMinimized"),
             fullscreen: ax::bool_attr(el, "AXFullScreen"),
             fullscreen_button: button(el, FULLSCREEN_BUTTON),
+            close_button: button(el, CLOSE_BUTTON),
+            minimize_button: button(el, MINIMIZE_BUTTON),
+            identifier: ax::string_attr(el, "AXIdentifier"),
             title_buttons: TITLE_BUTTONS.iter().any(|b| button(el, b) != Button::Missing),
             focus: Focus {
                 focused: ax::bool_attr(el, "AXFocused"),
