@@ -14,7 +14,7 @@ use block2::RcBlock;
 use objc2::rc::Retained;
 use objc2::runtime::ProtocolObject;
 use objc2_app_kit::{
-    NSApplicationDidChangeScreenParametersNotification, NSRunningApplication, NSWorkspace,
+    NSApplicationDidChangeScreenParametersNotification, NSEvent, NSRunningApplication, NSWorkspace,
     NSWorkspaceApplicationKey, NSWorkspaceDidActivateApplicationNotification,
     NSWorkspaceDidTerminateApplicationNotification, NSWorkspaceDidWakeNotification,
     NSWorkspaceSessionDidBecomeActiveNotification, NSWorkspaceSessionDidResignActiveNotification,
@@ -27,6 +27,11 @@ use objc2_foundation::{
 
 use super::{pasteboard, timer, workspace};
 use crate::core::Event;
+
+/// The left mouse button is down now (a drag may be under way).
+pub fn left_mouse_down() -> bool {
+    NSEvent::pressedMouseButtons() & 1 != 0
+}
 
 /// Seconds between pasteboard checks.
 const POLL_SECS: f64 = 0.5;

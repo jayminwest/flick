@@ -234,6 +234,9 @@ fn network_callers_are_refused_side_effecting_requests() {
         // tile (flick-d330): a peer must not hide or move this Mac's windows.
         (&["tile", "ws", "2"], "tile ws"),
         (&["tile", "restore"], "tile restore"),
+        // tile (flick-ac1d): nor focus them.
+        (&["tile", "focus", "left"], "tile focus"),
+        (&["tile", "move-display", "right"], "tile move-display"),
     ];
     for (words, what) in refused {
         let want = format!(r#"{{"error":"{what}: not allowed over the network"}}"#);

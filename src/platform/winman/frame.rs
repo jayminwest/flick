@@ -87,7 +87,6 @@ fn apply(w: &Watched, inbox: &Inbox) {
 
 /// Make window `id` its app's main window, raise it, then activate the app (raise first, or
 /// the app brings its own front window: `AeroSpace` `MacApp.swift:155-160`).
-#[cfg_attr(not(test), expect(dead_code, reason = "tile's focus commands (flick-ac1d) call it"))]
 pub fn focus(id: WinId) {
     with_session(|s| {
         let Some(app) = s.app_of(id) else { return };

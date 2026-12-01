@@ -533,15 +533,38 @@
 # Let peers stream events ("flick --host <mac> events").
 #events = false
 
-# --- tile: Flick's tiling window manager (spike: workspaces only, no tiling yet). Off until
-# this table sets at least one key. Workspaces are lists of windows; new windows join the
-# focused one. "flick tile ws <n>" shows workspace n and parks the other windows at a screen
-# corner; "flick tile ls [--json]" lists windows by workspace; "flick tile restore" puts every
-# parked window back. Quit and SIGTERM put them back too, and a start after a crash does.
-# Peers may not use ws or restore. Needs Accessibility permission.
+# --- tile: Flick's tiling window manager. Off until this table sets at least one key; needs
+# Accessibility. Eight workspaces, each a tree of tiles on its screen; dialogs, Flick's panels
+# and System Settings float. Hiding a workspace parks its windows 1 px inside a screen corner;
+# quit, SIGTERM and the next start after a crash put them back. Hotkeys on Hyper
+# (cmd+ctrl+alt+shift): H/J/K/L focus that way, 1-8 a workspace, N/P next/previous, Tab the
+# last one, arrows move the window to the display that way. The same from a shell:
+# "flick tile focus <dir>", "tile ws <n|next|prev|back>", "tile move-display <dir>";
+# "flick tile ls [--json]" shows the trees, "flick tile restore" brings every window back.
+# Peers may only use ls.
 #[tile]
-# Workspaces 1 to this (at most 9).
-#workspaces = 8
+# Apps whose windows always float (bundle ids), besides the built-in ones.
+#float = ["com.apple.calculator"]
+# Workspaces 1-8 in order, one table each. Each shows on the first screen in its "screens"
+# that is there: "built-in", "main", "secondary" (the other one of two) or part of a display
+# name; else on the built-in screen. No screens: it opens on the focused screen. Workspaces
+# past the last table have no pin.
+#[[tile.workspaces]]
+#screens = ["built-in"]
+#[[tile.workspaces]]
+#screens = ["built-in"]
+#[[tile.workspaces]]
+#screens = ["DELL", "secondary"]
+#[[tile.workspaces]]
+#screens = ["DELL", "secondary"]
+# Apps whose new windows open on a workspace: bundle id = workspace.
+#[tile.pins]
+#"com.tinyspeck.slackmacgap" = 5
+#"com.spotify.client" = 6
+# Hotkey overrides: action = "hotkey", "" unbinds. Actions: focus-left|down|up|right,
+# ws-1 ... ws-8, ws-next, ws-prev, ws-back, move-display-left|down|up|right.
+#[tile.keys]
+#ws-back = "cmd+ctrl+alt+shift+Tab"
 
 # --- help: "Flick Help" lists each feature with a one-line how-to and opens its docs. No
 # settings.

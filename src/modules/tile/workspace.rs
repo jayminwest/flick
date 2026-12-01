@@ -184,6 +184,13 @@ impl Workspaces {
         Plan { show: changed(&before, &self.shown), hide: changed(&self.shown, &before) }
     }
 
+    /// Take new screen pins (a reload). Each screen keeps its workspace when that still
+    /// belongs there, as in `set_screens`.
+    pub fn set_pins(&mut self, pins: [Vec<Match>; COUNT]) -> Plan {
+        self.pins = pins;
+        self.set_screens(self.screens.clone())
+    }
+
     pub fn screens(&self) -> &[Screen] {
         &self.screens
     }

@@ -258,3 +258,17 @@ fn plugging_the_dell_in_moves_its_workspace_there() {
     assert_eq!(shown(&w), [1, 4, 7]);
     assert_eq!(w.focused(), ws(4), "the focused workspace stays focused on its new screen");
 }
+
+#[test]
+fn new_pins_move_a_workspace_off_a_screen_it_no_longer_belongs_to() {
+    let mut w = desk();
+    w.put(30, ws(3));
+    assert_eq!(shown(&w), [1, 3, 7]);
+    // 3 moves to the tablet: the DELL takes an unpinned workspace, 3 replaces 7.
+    let mut pins = pins();
+    pins[2] = vec![Match::parse("MD130FH")];
+    w.set_pins(pins);
+    assert_eq!(w.home(ws(3)), Some(2));
+    assert_eq!(shown(&w)[0], 1);
+    assert_ne!(shown(&w)[1], 3);
+}
