@@ -516,6 +516,18 @@ fn focusing_a_window_on_a_hidden_workspace_shows_that_workspace() {
 }
 
 #[test]
+fn a_reload_that_pins_an_app_elsewhere_moves_its_open_windows() {
+    with_tile(vec![win(1, 0.0), win(2, 0.0)], |t, cx| {
+        t.on_event(Event::Started, cx);
+        t.configure(&table("[tile.pins]\n\"com.example.w2\" = 2")).unwrap();
+        calls();
+        assert!(!t.on_event(Event::Reloaded, cx));
+        assert_eq!(ws_of(t, 2), Some(2));
+        assert_eq!(calls(), ["place 1", "hide 2"]);
+    });
+}
+
+#[test]
 fn a_key_right_after_a_focus_change_acts_after_it() {
     with_tile(vec![win(1, 0.0), win(2, 0.0)], |t, cx| {
         t.on_event(Event::Started, cx);

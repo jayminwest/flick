@@ -410,3 +410,30 @@ fn a_reload_rechecks_every_windows_kind() {
     assert_eq!((m.kind(1), m.kind(2)), (Some(Kind::Tile), Some(Kind::Tile)));
     assert_eq!(tiles(&m, 1), [1, 2]);
 }
+
+#[test]
+fn a_reload_moves_the_windows_of_an_app_whose_pin_changed() {
+    let mut m = model();
+    let dialog = WinInfo { subrole: Some("AXDialog".into()), ..win(4, 30) };
+    let windows = [win(1, 10), win(2, 20), win(3, 20), dialog];
+    m.update(world(&windows, None));
+    let pins = |p: &[(&str, usize)]| Rules::new(p.iter().map(|(b, n)| ((*b).to_string(), ws(*n))).collect(), vec![]);
+    // App 20 now opens on 3 (the DELL), app 30 on 2 (hidden); the float keeps its frame.
+    m.configure(screen_pins(), pins(&[("com.example.p20", 3), ("com.example.p30", 2)]));
+    m.update(world(&windows, None));
+    assert_eq!((tiles(&m, 1), tiles(&m, 3)), (vec![1], vec![2, 3]));
+    assert_eq!(m.workspaces().workspace_of(4), Some(ws(2)));
+    assert_eq!(m.moves(&windows, &BTreeSet::new()).hide, [4]);
+    // Unchanged pins move nothing: 2 moved by hand stays. A pin that goes away moves nothing.
+    m.focus_window(2);
+    m.move_display(Dir::Left, &windows);
+    m.configure(screen_pins(), pins(&[("com.example.p20", 3)]));
+    m.update(world(&windows, None));
+    assert_eq!((tiles(&m, 1), tiles(&m, 3)), (vec![1, 2], vec![3]));
+    assert_eq!(m.workspaces().workspace_of(4), Some(ws(2)));
+    // Two reloads before a sync: the pin that holds at the sync wins; one undone moves nothing.
+    m.configure(screen_pins(), pins(&[("com.example.p10", 4), ("com.example.p20", 1)]));
+    m.configure(screen_pins(), pins(&[("com.example.p10", 4), ("com.example.p20", 3)]));
+    m.update(world(&windows, None));
+    assert_eq!((tiles(&m, 1), tiles(&m, 4)), (vec![2], vec![1]));
+}

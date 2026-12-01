@@ -117,7 +117,7 @@ screens = ["built-in"]
 [[tile.workspaces]]                  # 3: the DELL, else the other of two screens
 screens = ["DELL", "secondary"]
 
-[tile.pins]                          # new windows of these apps open there
+[tile.pins]                          # these apps' windows open there (a reload moves open ones)
 "com.tinyspeck.slackmacgap" = 5
 "com.spotify.client" = 6
 
