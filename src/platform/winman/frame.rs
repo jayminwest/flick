@@ -101,7 +101,6 @@ pub fn focus(id: WinId) {
 }
 
 /// Press window `id`'s close button. The app may still ask to save first.
-#[cfg_attr(not(test), expect(dead_code, reason = "tile's close command (flick-c2ea) calls it"))]
 pub fn close(id: WinId) {
     with_session(|s| {
         let Some(app) = s.app_of(id) else { return };

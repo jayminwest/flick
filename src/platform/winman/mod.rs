@@ -24,10 +24,6 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::sync::Arc;
 
-#[cfg_attr(
-    not(test),
-    expect(unused_imports, reason = "tile's close command (flick-c2ea) calls it")
-)]
 pub use frame::close;
 pub use frame::focus;
 pub use frame::set_frames;

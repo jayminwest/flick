@@ -368,6 +368,11 @@ fn a_native_tab_takes_the_place_of_the_window_it_replaces() {
     let tab = WinInfo { id: 6, ..dialog };
     m.take_over_tabs(&[5], &[&tab], |_| true);
     assert_eq!(ids(&m.moves(&[tab], &BTreeSet::new()).place), [6]);
+    // A kind set by hand follows the tab.
+    m.by_hand.insert(6);
+    let again = win(7, 50);
+    m.take_over_tabs(&[6], &[&again], |_| true);
+    assert_eq!(m.by_hand.iter().copied().collect::<Vec<_>>(), [7]);
 }
 
 #[test]
