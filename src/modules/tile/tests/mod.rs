@@ -11,6 +11,7 @@ use crate::platform::winman::{AppInfo, Button, Focus};
 
 mod ls;
 mod quit;
+mod survive;
 
 /// Where the fake `hide` parks windows; the fake `stray` rescues any window there.
 const PARK_X: f64 = 5000.0;
@@ -279,14 +280,14 @@ fn closed_windows_leave_their_workspace_and_their_row() {
         changed(t, cx);
         assert_eq!(stored(cx), [2]);
         assert_eq!(ws_of(t, 1), None);
-        // A closed window that comes back with the same id is new: parked, it is rescued,
-        // then laid out on workspace 2.
+        // A closed window that comes back with the same id (a screen lock) returns to its
+        // workspace, 1: parked at a corner without a row, it is rescued, then parked again.
         GONE.with(|g| g.borrow_mut().clear());
         set_windows(vec![win(1, PARK_X), win(2, PARK_X)]);
         calls();
         changed(t, cx);
-        assert_eq!(calls(), ["drain", "place 1", "place 1"]);
-        assert_eq!((x_of(1), ws_of(t, 1)), (Some(0.0), Some(2)));
+        assert_eq!(calls(), ["drain", "place 1", "hide 1"]);
+        assert_eq!((x_of(1), ws_of(t, 1)), (Some(PARK_X), Some(1)));
     });
 }
 

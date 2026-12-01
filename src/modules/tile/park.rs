@@ -55,6 +55,14 @@ impl Parking {
         self.parked.remove(&id)
     }
 
+    /// The windows parked before a display change (`before`) that are still parked and in
+    /// the snapshot, at their saved frames: to park again, at their screen's corner now.
+    pub fn again(&self, before: &BTreeSet<WinId>, windows: &[WinInfo]) -> Vec<(WinId, Rect)> {
+        let reported = |id: &WinId| windows.iter().any(|w| w.id == *id);
+        let rows = self.parked.values().filter(|r| before.contains(&r.id) && reported(&r.id));
+        rows.map(|r| (r.id, r.frame)).collect()
+    }
+
     /// Catch up with `windows`, the snapshot. `exists` asks the window server whether a
     /// window is still there; `stray` gives where a window parked at a screen corner goes.
     pub fn catch_up(
