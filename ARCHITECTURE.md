@@ -71,6 +71,9 @@ a listener, a worker thread) takes it down in `Drop`. Guard that with the module
 up" state, so a never-started instance does nothing. Modules with a `Drop`: `activity`,
 `kota`, `keys`, `remote`, `herdr`, `llm`, `tile` (puts every parked window back, then
 `winman::stop`).
+Quit never drops a module: the controller's state lives until the process ends
+(flick-cab08d), so anything a module must undo when Flick quits (menu, `quit`, SIGTERM) goes
+in an `app::on_terminate` hook, as `tile`, `keys` and `activity` do.
 State in the store (e.g. `activity`'s recording flag) stays for a module enabled again.
 
 `Cx` gives a module `query` (the search field text; `""` for events, hotkeys and commands),

@@ -443,16 +443,21 @@ fn a_reload_rechecks_every_windows_kind() {
 #[test]
 fn a_reload_moves_the_windows_of_an_app_whose_pin_changed() {
     let mut m = model();
-    let dialog = WinInfo { subrole: Some("AXDialog".into()), ..win(4, 30) };
-    let windows = [win(1, 10), win(2, 20), win(3, 20), dialog];
+    let dialog = |id, pid| WinInfo { subrole: Some("AXDialog".into()), ..win(id, pid) };
+    let windows = [win(1, 10), win(2, 20), win(3, 20), dialog(4, 30), dialog(5, 40)];
     m.update(world(&windows, None));
     let pins = |p: &[(&str, usize)]| Rules::new(p.iter().map(|(b, n)| ((*b).to_string(), ws(*n))).collect(), vec![]);
-    // App 20 now opens on 3 (the DELL), app 30 on 2 (hidden); the float keeps its frame.
-    m.configure(screen_pins(), pins(&[("com.example.p20", 3), ("com.example.p30", 2)]));
+    // App 20 now opens on 3 (the DELL), app 30 on 2 (hidden), app 40 on 3: the float sent to
+    // a hidden workspace keeps its frame, the one sent to the DELL is centred there.
+    let p = [("com.example.p20", 3), ("com.example.p30", 2), ("com.example.p40", 3)];
+    m.configure(screen_pins(), pins(&p));
     m.update(world(&windows, None));
     assert_eq!((tiles(&m, 1), tiles(&m, 3)), (vec![1], vec![2, 3]));
     assert_eq!(m.workspaces().workspace_of(4), Some(ws(2)));
-    assert_eq!(m.moves(&windows, &BTreeSet::new()).hide, [4]);
+    let moves = m.moves(&windows, &BTreeSet::new());
+    assert_eq!(moves.hide, [4]);
+    let floats: Vec<_> = moves.place.iter().filter(|(w, _)| *w > 3).collect();
+    assert_eq!(floats, [&(5, Rect { x: 1850.0, y: 400.0, w: 300.0, h: 200.0 })]);
     // Unchanged pins move nothing: 2 moved by hand stays. A pin that goes away moves nothing.
     m.focus_window(2);
     m.move_display(Dir::Left, &windows);
