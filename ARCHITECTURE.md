@@ -959,6 +959,7 @@ the `AeroSpace` trial. It ports `AeroSpace`'s ideas (MIT, commit bc6be84; each p
 names its source and `rules.rs` carries the notice), not its command language. It is opt-in
 (`modules::OPT_IN`: on once `[tile]` sets a key) and off in a driven instance
 (`modules::DRIVEN_OFF`), so its behaviour is proven by tests over fake `wire::Hooks`.
+User docs: [docs/tile.md](docs/tile.md).
 
 ### Parts
 

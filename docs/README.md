@@ -29,6 +29,7 @@ Each page has the module's settings and commands, then a manual test checklist.
 - [`dictation.md`](dictation.md): hold a chord, speak, release; local whisper.cpp, model download, privacy.
 - [`sys.md`](sys.md): this Mac's health, service checks, and the fleet of Macs with Screen Sharing, logs and restarts.
 - [`remote.md`](remote.md): network access over Tailscale; setup between two Macs; peers for the fleet.
+- [`tile.md`](tile.md): the tiling window manager: workspaces, Hyper keys, the prefix, what floats, crash recovery.
 
 ## Ideas
 
