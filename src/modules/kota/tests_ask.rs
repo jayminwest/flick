@@ -39,9 +39,12 @@ fn the_verb_answers_once_kota_has_the_question() {
 fn a_failed_ask_is_the_verbs_error() {
     let mut k = configured("[kota]\nmachine = \"server\"\ncwd = \"/k\"\ndash = \"http://ok\"\nssh = \"down\"").unwrap();
     let now = command(&mut k, &["ask", "hi"], false);
-    assert_eq!(answer(now), Err("kota ask: ssh: connect to host down port 22: Connection refused".into()));
+    assert_eq!(
+        answer(now),
+        Err("kota ask: unreachable at down (ssh: connect to host down port 22: Connection refused)".into())
+    );
     wait("settled", || sent(&k));
-    assert!(matches!(&k.shared.lock().asks[0].status, Status::Failed(why) if why.starts_with("ssh: connect")));
+    assert!(matches!(&k.shared.lock().asks[0].status, Status::Failed(why) if why.starts_with("unreachable at down")));
     // A bad question never starts: no later answer either.
     assert_eq!(command(&mut k, &["ask", " "], false), Err("usage: flick kota ask <text>".into()));
     assert!(later::take().is_none());

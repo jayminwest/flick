@@ -51,21 +51,66 @@ fn a_busy_flick_gets_one_retry() {
 #[test]
 fn a_failed_ssh_replaces_the_placeholder_with_the_error() {
     take_calls();
-    let why = "ssh: connect to host down port 22: Connection refused";
+    let why = "unreachable at down (ssh: connect to host down port 22: Connection refused)";
     assert_eq!(send("k1", "hi", &settings("down"), HOOKS), Err(why.into()));
     let calls = take_calls();
     assert_eq!(calls.len(), 3);
     assert_eq!(calls[2], format!("run {EXE} message post --reply-to k1 --title KOTA -- KOTA ask failed: {why}"));
-    // Other ways ssh fails, each with a reason.
+    // Other ways ssh fails, each with a reason that names the target.
     for (ssh, why) in [
-        ("slow", "ssh: timed out after 15 s"),
-        ("silent", "ssh exited 1"),
-        ("killed", "ssh was killed"),
-        ("x", "ssh: Could not resolve hostname x: nodename nor servname provided"),
+        ("slow", "unreachable at slow: timed out after 15 s"),
+        ("silent", "kota-ask on silent exited 1"),
+        ("killed", "unreachable at killed: ssh was killed"),
     ] {
         assert_eq!(send("k1", "hi", &settings(ssh), HOOKS), Err(why.into()), "{ssh}");
     }
+    // Off the home network a bare host name does not resolve, and ssh says so.
+    assert_eq!(
+        send("k1", "hi", &settings("x"), HOOKS),
+        Err("unreachable at x (ssh: Could not resolve hostname x: nodename nor servname provided)".into())
+    );
     take_calls();
+}
+
+#[test]
+fn an_ssh_failure_names_the_target_and_keeps_ssh_s_own_line() {
+    // A laptop off the home network cannot resolve a bare host name; ssh says so, and the
+    // card, the verb and the view all show that line with the target (flick-32b4).
+    let s = settings("me@server");
+    let reason = |code, stderr: &str| {
+        ssh_reason(&s, Ok(Exit { code, stdout: String::new(), stderr: stderr.into() }))
+    };
+    assert_eq!(
+        reason(Some(255), "warning\nssh: Could not resolve hostname me@server: nodename nor servname provided\n"),
+        "unreachable at me@server (ssh: Could not resolve hostname me@server: nodename nor servname provided)"
+    );
+    assert_eq!(reason(Some(255), " \n"), "unreachable at me@server: ssh exited 255");
+    // kota-ask's own failure is not the host being unreachable.
+    assert_eq!(
+        reason(Some(2), "kota-ask: no pane\n"),
+        "kota-ask on me@server exited 2 (kota-ask: no pane)"
+    );
+    assert_eq!(reason(Some(1), ""), "kota-ask on me@server exited 1");
+    // The budget or a signal ended it: KOTA never answered.
+    assert_eq!(
+        reason(None, "ssh: signal\n"),
+        "unreachable at me@server: ssh was killed (ssh: signal)"
+    );
+    assert_eq!(reason(None, ""), "unreachable at me@server: ssh was killed");
+    assert_eq!(
+        ssh_reason(&s, Err("timed out after 15 s".into())),
+        "unreachable at me@server: timed out after 15 s"
+    );
+}
+
+#[test]
+fn a_self_call_s_outcome_says_why_it_failed() {
+    // ssh failures go through `ssh_reason` now, so only self-calls reach these arms.
+    let exit = |code, stderr: &str| Ok(Exit { code, stderr: stderr.into(), ..Exit::default() });
+    assert_eq!(outcome("flick", Err("spawn failed".into())), Err("flick: spawn failed".into()));
+    assert_eq!(outcome("flick", exit(Some(3), "flick: no\n")), Err("flick: no".into()));
+    assert_eq!(outcome("flick", exit(Some(3), "")), Err("flick exited 3".into()));
+    assert_eq!(outcome("flick", exit(None, "")), Err("flick was killed".into()));
 }
 
 #[test]
