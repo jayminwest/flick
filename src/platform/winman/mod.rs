@@ -102,7 +102,9 @@ pub enum Change {
     Resized(WinId),
     /// A window's title changed (`AXTitleChanged`).
     Retitled(WinId),
-    /// A regular app launched; its windows follow as `Created`.
+    /// A regular app launched, or a running app turned regular (accessory to regular
+    /// activation policy; seen when it activates or on a mouse up); its windows follow as
+    /// `Created`.
     Launched(i32),
     /// An app quit; its windows are gone from the cache.
     Terminated(i32),
@@ -215,15 +217,38 @@ impl Session {
         self.apps.get(&self.shared.pid_of(id)?)
     }
 
-    /// Start an app thread for `pid`, unless it is skipped or already has one.
-    fn watch(&mut self, pid: i32, hidden: bool) {
+    /// Start an app thread for `pid`, unless it is skipped or already has one. True when it
+    /// started one.
+    fn watch(&mut self, pid: i32, hidden: bool) -> bool {
+        if self.apps.contains_key(&pid) {
+            return false;
+        }
         let bundle_id = workspace::app_identity(pid).and_then(|(id, _)| id);
-        if skipped(pid, bundle_id.as_deref()) || self.apps.contains_key(&pid) {
-            return;
+        if skipped(pid, bundle_id.as_deref()) {
+            return false;
         }
         self.shared.set_hidden(pid, hidden);
-        if let Some(app) = thread::App::spawn(pid, bundle_id, Arc::clone(&self.shared)) {
-            self.apps.insert(pid, app);
+        let Some(app) = thread::App::spawn(pid, bundle_id, Arc::clone(&self.shared)) else {
+            return false;
+        };
+        self.apps.insert(pid, app);
+        true
+    }
+
+    /// Watch app `pid` if it is regular and not watched yet, and queue `Launched`.
+    fn adopt(&mut self, pid: i32, hidden: bool) {
+        if !self.apps.contains_key(&pid) && workspace::is_regular(pid) && self.watch(pid, hidden) {
+            self.shared.push(Change::Launched(pid));
+        }
+    }
+
+    /// Adopt every regular app not watched yet: an app that launched as an accessory and
+    /// turned regular later had no launch notification as a regular app.
+    fn adopt_regular(&mut self) {
+        for app in workspace::regular_apps(std::process::id() as i32) {
+            if self.watch(app.pid, app.hidden) {
+                self.shared.push(Change::Launched(app.pid));
+            }
         }
     }
 }
@@ -238,9 +263,9 @@ fn skipped(pid: i32, bundle_id: Option<&str>) -> bool {
     pid == std::process::id() as i32 || bundle_id.is_some_and(|b| SKIP_BUNDLES.contains(&b))
 }
 
-/// Watch every regular app's windows, now and as apps launch; `on_change` (any thread) hears
-/// of the first change after each `drain`. False, and nothing installed, without
-/// Accessibility permission. A second `start` keeps the running session.
+/// Watch every regular app's windows, now and as apps launch or turn regular; `on_change`
+/// (any thread) hears of the first change after each `drain`. False, and nothing installed,
+/// without Accessibility permission. A second `start` keeps the running session.
 pub fn start(on_change: fn()) -> bool {
     if running() {
         return true;
@@ -251,6 +276,7 @@ pub fn start(on_change: fn()) -> bool {
     let shared = Arc::new(Shared::new(on_change));
     let global = observe::Global::install(observe::Hooks {
         launched,
+        activated: launched,
         terminated,
         hidden,
         mouse_up: refresh_all,
@@ -299,13 +325,9 @@ fn with_session<R>(f: impl FnOnce(&mut Session) -> R) -> Option<R> {
     SESSION.with(|cell| cell.try_borrow_mut().ok()?.as_mut().map(f))
 }
 
+/// An app launched or activated: watch it if it is (now) regular.
 fn launched(pid: i32) {
-    with_session(|s| {
-        if workspace::is_regular(pid) {
-            s.watch(pid, false);
-            s.shared.push(Change::Launched(pid));
-        }
-    });
+    with_session(|s| s.adopt(pid, false));
 }
 
 fn terminated(pid: i32) {
@@ -327,8 +349,12 @@ fn hidden(pid: i32, hidden: bool) {
     });
 }
 
+/// A mouse up: rescan every app, and adopt apps that turned regular without activating.
 fn refresh_all() {
-    with_session(|s| s.shared.push(Change::MouseUp));
+    with_session(|s| {
+        s.shared.push(Change::MouseUp);
+        s.adopt_regular();
+    });
     refresh();
 }
 

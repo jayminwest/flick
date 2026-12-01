@@ -7,7 +7,8 @@
 //! another notification. A window's notifications carry its id as their refcon.
 //! The windows that exist when the thread starts come from one enumeration of `AXWindows`.
 //!
-//! On the main thread (`Global`): `NSWorkspace` launch, terminate, hide and unhide, and a
+//! On the main thread (`Global`): `NSWorkspace` launch, activate (an app that launched as an
+//! accessory may have turned regular since), terminate, hide and unhide, and a
 //! global left-mouse-up monitor, since `AXUIElementDestroyed` is unreliable (`AeroSpace`
 //! `GlobalObserver.swift:47-77`): a mouse up rescans every app.
 
@@ -22,9 +23,9 @@ use block2::RcBlock;
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, ProtocolObject};
 use objc2_app_kit::{
-    NSEvent, NSEventMask, NSWorkspace, NSWorkspaceDidHideApplicationNotification,
-    NSWorkspaceDidLaunchApplicationNotification, NSWorkspaceDidTerminateApplicationNotification,
-    NSWorkspaceDidUnhideApplicationNotification,
+    NSEvent, NSEventMask, NSWorkspace, NSWorkspaceDidActivateApplicationNotification,
+    NSWorkspaceDidHideApplicationNotification, NSWorkspaceDidLaunchApplicationNotification,
+    NSWorkspaceDidTerminateApplicationNotification, NSWorkspaceDidUnhideApplicationNotification,
 };
 use objc2_foundation::{
     NSArray, NSNotification, NSNotificationCenter, NSNotificationName, NSObjectProtocol, NSString,
@@ -360,6 +361,7 @@ unsafe extern "C" fn on_note(_obs: CFTypeRef, el: CFTypeRef, name: CFTypeRef, re
 #[derive(Clone, Copy)]
 pub(super) struct Hooks {
     pub(super) launched: fn(i32),
+    pub(super) activated: fn(i32),
     pub(super) terminated: fn(i32),
     pub(super) hidden: fn(i32, bool),
     pub(super) mouse_up: fn(),
@@ -375,17 +377,19 @@ impl Global {
     pub(super) fn install(hooks: Hooks) -> Global {
         let center = NSWorkspace::sharedWorkspace().notificationCenter();
         // SAFETY: notification names are immutable framework constants, set at load time.
-        let (launch, terminate, hide, unhide) = unsafe {
+        let (launch, activate, terminate, hide, unhide) = unsafe {
             (
                 NSWorkspaceDidLaunchApplicationNotification,
+                NSWorkspaceDidActivateApplicationNotification,
                 NSWorkspaceDidTerminateApplicationNotification,
                 NSWorkspaceDidHideApplicationNotification,
                 NSWorkspaceDidUnhideApplicationNotification,
             )
         };
-        let Hooks { launched, terminated, hidden, mouse_up } = hooks;
+        let Hooks { launched, activated, terminated, hidden, mouse_up } = hooks;
         let observers = vec![
             observe(&center, launch, launched),
+            observe(&center, activate, activated),
             observe(&center, terminate, terminated),
             observe(&center, hide, move |pid| hidden(pid, true)),
             observe(&center, unhide, move |pid| hidden(pid, false)),
