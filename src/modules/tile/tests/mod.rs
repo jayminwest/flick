@@ -10,6 +10,7 @@ use crate::core::test_cx;
 use crate::platform::winman::{AppInfo, Button, Focus};
 
 mod ls;
+mod mouse;
 mod prefix;
 mod quit;
 mod survive;
@@ -32,6 +33,9 @@ thread_local! {
     static SCREENS: RefCell<Vec<Screen>> = const { RefCell::new(Vec::new()) };
     static FRONT: Cell<Option<i32>> = const { Cell::new(None) };
     static MOUSE: Cell<bool> = const { Cell::new(false) };
+    /// What the fake `drain` hands over next, and where the pointer is.
+    static CHANGES: RefCell<Vec<Change>> = const { RefCell::new(Vec::new()) };
+    static CURSOR: Cell<Option<(f64, f64)>> = const { Cell::new(None) };
 }
 
 fn call(line: String) {
@@ -63,7 +67,10 @@ const FAKE: Hooks = Hooks {
         TRUSTED.get()
     },
     stop: || call("stop".into()),
-    drain: || call("drain".into()),
+    drain: || {
+        call("drain".into());
+        CHANGES.with(RefCell::take)
+    },
     snapshot: || WINDOWS.with(|w| w.borrow().clone()),
     place: |frames| {
         call(format!("place {}", ids(frames)));
@@ -84,6 +91,7 @@ const FAKE: Hooks = Hooks {
     screens: || SCREENS.with(|s| s.borrow().clone()),
     front: || FRONT.get(),
     mouse_down: || MOUSE.get(),
+    cursor: || CURSOR.get(),
     focus: |id| call(format!("focus {id}")),
     close: |id| call(format!("close {id}")),
     regular: |pid| pid != ACCESSORY,
@@ -139,6 +147,8 @@ fn with_tile(windows: Vec<WinInfo>, f: impl FnOnce(&mut Tile, &mut Cx)) {
     HUNG.set(false);
     FRONT.set(None);
     MOUSE.set(false);
+    CURSOR.set(None);
+    CHANGES.with(RefCell::take);
     SCREENS.with(|s| *s.borrow_mut() = vec![screen(1, LAPTOP)]);
     GONE.with(|g| g.borrow_mut().clear());
     calls();

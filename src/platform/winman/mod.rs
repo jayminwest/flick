@@ -102,8 +102,16 @@ pub enum Change {
     Focused(WinId),
     Minimized(WinId),
     Deminimized(WinId),
-    Moved(WinId),
-    Resized(WinId),
+    /// A window moved or resized; `drag`: the left mouse button was down when its app said
+    /// so, read on the app thread at that moment (the user may be dragging the window).
+    Moved {
+        id: WinId,
+        drag: bool,
+    },
+    Resized {
+        id: WinId,
+        drag: bool,
+    },
     /// A window's title changed (`AXTitleChanged`); only the title is read again. Queued at
     /// most once per window between drains, and it calls `on_change` only when the window
     /// gained or lost its title, so a terminal that retitles on every command does not wake

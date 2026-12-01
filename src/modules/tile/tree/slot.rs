@@ -6,13 +6,17 @@
 
 use super::{Child, Container, Layout, Node, Orientation, Tree, WinId};
 
-/// A window's place: its path, its weight, and what normalization did when it left.
+/// A window's place: its path, its weight, what normalization did when it left, and its
+/// place in the focus history.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Slot {
     path: Vec<usize>,
     weight: f64,
     zoomed: bool,
     shape: Shape,
+    /// The windows focused since it was and those focused before it (`Tree::recent`, most
+    /// recent first); None when it was never focused.
+    recent: Option<(Vec<WinId>, Vec<WinId>)>,
 }
 
 /// What taking the window out did to its parent.
@@ -50,23 +54,37 @@ impl Tree {
             }
             _ => Shape::Kept,
         };
-        Some(Slot { path, weight, zoomed: self.zoom == Some(win), shape })
+        let at = self.recent.iter().position(|&w| w == win);
+        let recent = at.map(|i| (self.recent[..i].to_vec(), self.recent[i + 1..].to_vec()));
+        Some(Slot { path, weight, zoomed: self.zoom == Some(win), shape, recent })
     }
 
     /// Put `win` back at `slot`; where the tree changed too much for that, it goes in as
-    /// `insert` puts it. False when it is already in the tree.
+    /// `insert` puts it. Either way it takes its old place in the focus history. False when
+    /// it is already in the tree.
     pub fn insert_at(&mut self, win: WinId, slot: &Slot) -> bool {
         if self.contains(win) {
             return false;
         }
-        if !self.put(win, slot) {
-            return self.insert(win);
+        if self.put(win, slot) {
+            self.normalize();
+            if slot.zoomed && self.zoom.is_none() {
+                self.zoom = Some(win);
+            }
+        } else {
+            self.insert(win);
         }
-        self.normalize();
-        if slot.zoomed && self.zoom.is_none() {
-            self.zoom = Some(win);
-        }
+        self.remember(win, slot);
         true
+    }
+
+    /// Put `win` back in the focus history: after every window still there that was focused
+    /// after it, and before the first one focused before it that follows those (flick-c8c2c2).
+    fn remember(&mut self, win: WinId, slot: &Slot) {
+        let Some((newer, older)) = &slot.recent else { return };
+        let from = self.recent.iter().rposition(|w| newer.contains(w)).map_or(0, |i| i + 1);
+        let at = self.recent[from..].iter().position(|w| older.contains(w)).map_or(self.recent.len(), |i| from + i);
+        self.recent.insert(at, win);
     }
 
     fn put(&mut self, win: WinId, slot: &Slot) -> bool {
@@ -164,6 +182,50 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn a_window_takes_its_old_place_in_the_focus_history() {
+        let t = || {
+            let mut t = tree(Orientation::H, Layout::Tiles, vec![win(1, 1.0), win(2, 1.0), win(3, 1.0), win(4, 1.0)]);
+            for w in [3, 2, 1] {
+                assert!(t.focus(w));
+            }
+            t
+        };
+        // 1, 2, 3 by focus; 2 leaves and comes back with nothing else changed.
+        let mut back = t();
+        let slot = back.slot(2).unwrap();
+        back.remove(2);
+        back.insert_at(2, &slot);
+        assert_eq!(back.recent, [1, 2, 3]);
+        // 3 is focused meanwhile: now ahead of 2; 1 still was.
+        let mut back = t();
+        let slot = back.slot(2).unwrap();
+        back.remove(2);
+        back.focus(3);
+        back.insert_at(2, &slot);
+        assert_eq!(back.recent, [3, 1, 2]);
+        // The most recent leaves, a new window is focused meanwhile: behind it, before 2.
+        let mut back = t();
+        let slot = back.slot(1).unwrap();
+        back.remove(1);
+        back.focus(4);
+        back.insert_at(1, &slot);
+        assert_eq!(back.recent, [4, 1, 2, 3]);
+        // Never focused: it stays out of the history. Into an emptied tree: alone in it.
+        let mut back = t();
+        let slot = back.slot(4).unwrap();
+        back.remove(4);
+        back.insert_at(4, &slot);
+        assert_eq!(back.recent, [1, 2, 3]);
+        let slot = back.slot(3).unwrap();
+        back.remove(3);
+        back.remove(2);
+        back.remove(1);
+        back.remove(4);
+        back.insert_at(3, &slot);
+        assert_eq!(back.recent, [3]);
     }
 
     #[test]
