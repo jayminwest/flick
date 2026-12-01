@@ -26,6 +26,8 @@ domains:
   tile: {}
   ui: {}
   drive: {}
+  winman: {}
+  hotkeys: {}
 governance:
   max_entries: 100
   warn_entries: 150
