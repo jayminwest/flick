@@ -335,7 +335,8 @@ impl Module for Tile {
                 (self.hooks.drain)();
                 self.sync(cx);
             }
-            Event::DisplaysChanged if self.running => self.sync(cx),
+            // After a reload `configure` ran: windows whose kind the new rules change move now.
+            Event::DisplaysChanged | Event::Reloaded if self.running => self.sync(cx),
             _ => {}
         }
         false

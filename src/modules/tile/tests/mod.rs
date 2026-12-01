@@ -483,3 +483,15 @@ fn a_native_tab_switch_keeps_the_windows_place() {
         assert_eq!(calls(), ["drain"], "nothing moves");
     });
 }
+
+#[test]
+fn a_reload_that_floats_an_app_takes_its_windows_out_of_the_tree() {
+    with_tile(vec![win(1, 0.0), win(2, 0.0)], |t, cx| {
+        t.on_event(Event::Started, cx);
+        t.configure(&table("[tile]\nfloat = [\"com.example.w2\"]")).unwrap();
+        calls();
+        assert!(!t.on_event(Event::Reloaded, cx));
+        assert_eq!(t.model.tree(workspace::Ws::new(1).unwrap()).windows(), [1]);
+        assert_eq!(calls(), ["place 1"], "1 takes the whole screen; 2 stays where it is");
+    });
+}

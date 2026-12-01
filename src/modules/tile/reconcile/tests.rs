@@ -360,3 +360,24 @@ fn only_one_window_out_and_one_in_of_the_same_app_is_a_tab_switch() {
     assert_eq!(m.take_over_tabs(&[3], &[&windows[3]], |_| true), [3]);
     assert_eq!(tiles(&m, 1), [1, 2, 3, 4, 5]);
 }
+
+#[test]
+fn a_reload_rechecks_every_windows_kind() {
+    let mut m = model();
+    let dialog = WinInfo { subrole: Some("AXDialog".into()), ..win(3, 30) };
+    let windows = [win(1, 10), win(2, 20), dialog];
+    m.update(world(&windows, None));
+    assert_eq!(tiles(&m, 1), [1, 2]);
+    let float = |bundles: &[&str]| Rules::new(vec![], bundles.iter().map(|b| (*b).to_string()).collect());
+    // App 20 floats now: its window leaves the tree. The dialog stays a float.
+    m.configure(Default::default(), float(&["com.example.p20"]));
+    m.update(world(&windows, None));
+    assert_eq!((tiles(&m, 1), m.kind(2), m.kind(3)), (vec![1], Some(Kind::Float), Some(Kind::Float)));
+    // Only at a reload: a window that turns into a popup later keeps its kind.
+    let popup = [WinInfo { title_buttons: false, level: Some(3), ..win(1, 10) }];
+    m.update(world(&popup, None));
+    m.configure(Default::default(), float(&[]));
+    m.update(world(&[popup[0].clone(), win(2, 20)], None));
+    assert_eq!((m.kind(1), m.kind(2)), (Some(Kind::Tile), Some(Kind::Tile)));
+    assert_eq!(tiles(&m, 1), [1, 2]);
+}
