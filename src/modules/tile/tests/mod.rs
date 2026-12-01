@@ -468,3 +468,18 @@ fn new_windows_wait_while_the_mouse_is_down() {
         assert_eq!(ws_of(t, 1), Some(1));
     });
 }
+
+#[test]
+fn a_native_tab_switch_keeps_the_windows_place() {
+    with_tile(vec![win(1, 0.0), win(2, 0.0)], |t, cx| {
+        t.on_event(Event::Started, cx);
+        let one = workspace::Ws::new(1).unwrap();
+        assert_eq!(t.model.tree(one).windows(), [1, 2]);
+        // 2's app shows another tab: the window server reports its id instead of 2's.
+        WINDOWS.with(|ws| ws.borrow_mut()[1].id = 3);
+        calls();
+        changed(t, cx);
+        assert_eq!(t.model.tree(one).windows(), [1, 3]);
+        assert_eq!(calls(), ["drain"], "nothing moves");
+    });
+}
