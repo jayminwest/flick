@@ -14,7 +14,7 @@ use block2::RcBlock;
 use objc2::rc::Retained;
 use objc2::runtime::ProtocolObject;
 use objc2_app_kit::{
-    NSApplicationDidChangeScreenParametersNotification, NSEvent, NSRunningApplication, NSWorkspace,
+    NSApplicationDidChangeScreenParametersNotification, NSRunningApplication, NSWorkspace,
     NSWorkspaceApplicationKey, NSWorkspaceDidActivateApplicationNotification,
     NSWorkspaceDidTerminateApplicationNotification, NSWorkspaceDidWakeNotification,
     NSWorkspaceSessionDidBecomeActiveNotification, NSWorkspaceSessionDidResignActiveNotification,
@@ -28,9 +28,16 @@ use objc2_foundation::{
 use super::{pasteboard, timer, workspace};
 use crate::core::Event;
 
-/// The left mouse button is down now (a drag may be under way).
+/// The left mouse button is down now (a drag may be under way). Safe from any thread.
+///
+/// winman calls this on its per-app AX threads. `NSEvent.pressedMouseButtons` is not
+/// documented as safe off the main thread (its header carries no thread annotation, and
+/// Apple's thread-safety summary does not list `NSEvent` as safe), so this asks Quartz instead: a
+/// plain C call that reads the session's combined button state, the same state that property
+/// reports.
 pub fn left_mouse_down() -> bool {
-    NSEvent::pressedMouseButtons() & 1 != 0
+    // SAFETY: plain C call with valid enum values; it only reads input state.
+    unsafe { CGEventSourceButtonState(COMBINED_SESSION, LEFT_BUTTON) }
 }
 
 /// Seconds between pasteboard checks.
@@ -69,11 +76,14 @@ unsafe extern "C" {
 #[link(name = "CoreGraphics", kind = "framework")]
 unsafe extern "C" {
     fn CGEventSourceSecondsSinceLastEventType(state: i32, event_type: u32) -> f64;
+    fn CGEventSourceButtonState(state: i32, button: u32) -> bool;
 }
 
 /// `kCGEventSourceStateCombinedSessionState`, `kCGAnyInputEventType`.
 const COMBINED_SESSION: i32 = 0;
 const ANY_INPUT: u32 = !0;
+/// `kCGMouseButtonLeft`.
+const LEFT_BUTTON: u32 = 0;
 
 /// Deliver posted events (`post`) to `sink` on the main thread, but observe nothing: no
 /// workspace, sleep, screen or pasteboard observers and no poll timer. For a driven instance
