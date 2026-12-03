@@ -25,6 +25,8 @@ pub trait Clips {
     /// Clips, newest first.
     fn clips(&self) -> Vec<Clip>;
     fn clip_text(&self, id: i64) -> Option<String>;
+    /// Remove clip `id` from the history. True when a row was removed.
+    fn delete_clip(&self, id: i64) -> bool;
 }
 
 impl Clips for Store {
@@ -55,6 +57,10 @@ impl Clips for Store {
     fn clip_text(&self, id: i64) -> Option<String> {
         self.conn().query_row("SELECT text FROM clips WHERE id = ?1", [id], |r| r.get(0)).ok()
     }
+
+    fn delete_clip(&self, id: i64) -> bool {
+        self.conn().execute("DELETE FROM clips WHERE id = ?1", [id]).is_ok_and(|n| n > 0)
+    }
 }
 
 #[cfg(test)]
@@ -73,5 +79,18 @@ mod tests {
         assert_eq!(clips.len(), 2);
         assert_eq!(clips[0].text, "one");
         assert_eq!(s.clip_text(clips[1].id).as_deref(), Some("two"));
+    }
+
+    #[test]
+    fn a_deleted_clip_leaves_the_others() {
+        let s = Store::in_memory();
+        s.migrate("clip", MIGRATIONS).unwrap();
+        s.add_clip("one");
+        s.add_clip("two");
+        let gone = s.clips()[0].id;
+        assert!(s.delete_clip(gone));
+        assert_eq!(s.clips().iter().map(|c| c.text.as_str()).collect::<Vec<_>>(), ["one"]);
+        assert_eq!(s.clip_text(gone), None);
+        assert!(!s.delete_clip(gone));
     }
 }

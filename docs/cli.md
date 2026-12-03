@@ -11,6 +11,7 @@ flick app uninstall Foo --dry-run  # <size>\t<path> for the bundle and its lefto
 flick app uninstall Foo --yes  # move exactly those to the Trash
 flick clip list                # <id>\t<first line>, newest first
 flick clip get 42              # one clip's full text
+flick clip delete 42           # take that clip out of the history, for good
 flick window left-half         # any action from `flick window list`
 flick feedback add "Tab should complete paths"  # append to feedback.jsonl
 flick message post --title KOTA "Done"  # show a message card (docs/message.md)
