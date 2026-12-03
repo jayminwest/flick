@@ -37,7 +37,7 @@ pub const TOPICS: [Topic; 26] = [
     topic("tile", "Tile", "Tiling windows on Hyper. Hyper+/ shows every tile key as bound now; Hyper+W every window by workspace, ↵ focuses one.", "square.grid.2x2", "tile.md"),
     topic("desktop", "Desktop Toggle", "One hotkey ([desktop] hotkey) jumps to the most recent app on another desktop.", "rectangle.2.swap", "configuration.md"),
     topic("quicklinks", "Quicklinks", "Type <keyword> <text> to open a link with your text. Create Quicklink adds one.", "link", "configuration.md#quicklinks"),
-    topic("clipboard", "Clipboard History", "The last 500 copied texts. ↵ pastes the selected one into the previous app.", "doc.on.clipboard", "configuration.md"),
+    topic("clipboard", "Clipboard History", "The last 500 copied texts. ↵ pastes the selected one into the previous app; ⌘K deletes one.", "doc.on.clipboard", "configuration.md"),
     topic("capture", "Screenshots", "Capture Area, Window or Screen saves a PNG and copies it. Recent Captures lists them.", "camera.viewfinder", "capture.md"),
     Topic {
         keys: Some(Mode::Editor { copy: true }),

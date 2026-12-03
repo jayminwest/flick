@@ -21,6 +21,9 @@ rest first, then ask for a hand check of only what this list names.
   remap. These do nothing or answer an error.
 - Observers: app switches, sleep and wake, screen changes and pasteboard changes are not
   watched, so activity tracking and clip history record nothing by themselves.
+- Clipboard history: a driven instance's store is in memory, so its history is empty and no
+  clip can be added to it. The ⌘K **Delete from History** action on a real clip, and the
+  refreshed list it leaves behind, need the owner (flick-69ed).
 - The tailnet: a driven instance serves network peers on loopback only (`localhost`, see
   [drive.md](drive.md#a-network-peer-a-simulator)), never over Tailscale. Real peers on
   other Macs, `tailscale whois` and the Tailscale addresses are [remote](remote.md) manual

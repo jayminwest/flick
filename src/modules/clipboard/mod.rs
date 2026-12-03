@@ -5,7 +5,7 @@ pub(super) mod store;
 
 use std::collections::HashMap;
 
-use crate::core::{Cx, Event, Icon, Item, ItemId, ListView, Module, Outcome, unknown_verb};
+use crate::core::{Action, Cx, Event, Icon, Item, ItemId, ListView, Module, Outcome, unknown_verb};
 use crate::platform::{ax, pasteboard, timer};
 use crate::core::store::now;
 use store::{Clips, MIGRATIONS};
@@ -78,6 +78,25 @@ impl Module for Clipboard {
         Outcome::Hide
     }
 
+    /// ⌘K on a clip: **Delete from History** takes it out of the history, e.g. a secret that
+    /// was copied.
+    fn actions(&mut self, id: &ItemId, cx: &mut Cx) -> Vec<Action> {
+        let exists = id.key().parse::<i64>().is_ok_and(|n| cx.store.clip_text(n).is_some());
+        if !exists {
+            return vec![];
+        }
+        vec![Action::new("delete", "Delete from History", Icon::symbol("trash"))]
+    }
+
+    fn act(&mut self, id: &ItemId, key: &str, cx: &mut Cx) -> Outcome {
+        match (key, id.key().parse::<i64>().ok()) {
+            ("delete", Some(clip)) if cx.store.delete_clip(clip) => {
+                Outcome::Stay(Some("Clip deleted".into()))
+            }
+            _ => Outcome::Stay(None),
+        }
+    }
+
     /// Record new clipboard text. Skips content that password managers mark as concealed or
     /// transient.
     fn on_event(&mut self, event: Event, cx: &mut Cx) -> bool {
@@ -90,10 +109,11 @@ impl Module for Clipboard {
     }
 
     fn verbs(&self) -> &'static str {
-        "clip list | clip get <id>"
+        "clip list | clip get <id> | clip delete <id>"
     }
 
     /// `list`: `<id>\t<first line>`, newest first. `get <id>`: that clip's full text.
+    /// `delete <id>`: remove that clip from the history.
     fn command(&mut self, args: &[String], cx: &mut Cx) -> Result<String, String> {
         match args {
             [verb] if verb == "list" => Ok(cx
@@ -108,6 +128,10 @@ impl Module for Clipboard {
                 .ok()
                 .and_then(|id| cx.store.clip_text(id))
                 .ok_or_else(|| format!("clip: no clip {id}")),
+            [verb, id] if verb == "delete" => match id.parse::<i64>() {
+                Ok(clip) if cx.store.delete_clip(clip) => Ok(format!("Deleted clip {clip}")),
+                _ => Err(format!("clip: no clip {id}")),
+            },
             _ => Err(unknown_verb("clip", args)),
         }
     }
@@ -136,6 +160,47 @@ mod tests {
             assert_eq!(run(&["get", &id]).unwrap(), "one\nmore");
             assert_eq!(run(&["get", "x"]).unwrap_err(), "clip: no clip x");
             assert_eq!(run(&["paste"]).unwrap_err(), "clip: unknown command \"paste\"");
+        });
+    }
+
+    #[test]
+    fn commands_delete_a_clip() {
+        test_cx("", |cx| {
+            cx.store.migrate("clip", MIGRATIONS).unwrap();
+            cx.store.add_clip("one");
+            cx.store.add_clip("secret");
+            let id = cx.store.clips()[0].id.to_string();
+            let args = |id: &str| vec!["delete".to_string(), id.to_string()];
+            assert_eq!(Clipboard.command(&args(&id), cx).unwrap(), format!("Deleted clip {id}"));
+            assert_eq!(
+                Clipboard.command(&args(&id), cx).unwrap_err(),
+                format!("clip: no clip {id}")
+            );
+            assert_eq!(Clipboard.command(&args("x"), cx).unwrap_err(), "clip: no clip x");
+            let left = cx.store.clips();
+            assert_eq!(left.iter().map(|c| c.text.as_str()).collect::<Vec<_>>(), ["one"]);
+        });
+    }
+
+    #[test]
+    fn actions_delete_a_clip_from_the_history() {
+        test_cx("", |cx| {
+            cx.store.migrate("clip", MIGRATIONS).unwrap();
+            cx.store.add_clip("secret");
+            let item = ItemId::new("clip", cx.store.clips()[0].id);
+            let actions = Clipboard.actions(&item, cx);
+            assert_eq!(actions.len(), 1);
+            let (key, title) = (&*actions[0].key, actions[0].title.as_str());
+            assert_eq!((key, title), ("delete", "Delete from History"));
+            assert!(matches!(
+                Clipboard.act(&item, "delete", cx),
+                Outcome::Stay(Some(s)) if s == "Clip deleted"
+            ));
+            assert!(cx.store.clips().is_empty());
+            // The item is gone, so it offers no action and nothing to delete.
+            assert!(Clipboard.actions(&item, cx).is_empty());
+            assert!(matches!(Clipboard.act(&item, "delete", cx), Outcome::Stay(None)));
+            assert!(matches!(Clipboard.act(&item, "paste", cx), Outcome::Stay(None)));
         });
     }
 }

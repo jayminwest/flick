@@ -186,6 +186,9 @@ fn network_callers_are_refused_side_effecting_requests() {
         (&["capture", "ls"], "capture ls"),
         (&["capture", "screen"], "capture screen"),
         (&["capture"], "capture"),
+        // A peer must not take a clip out of this Mac's history (flick-69ed).
+        (&["clip", "delete", "1"], "clip delete"),
+        (&["clip", "delete"], "clip delete"),
         (&["feedback", "resolve", "x"], "feedback resolve"),
         (&["task", "rm", "3"], "task rm"),
         (&["script", "run", "Lock"], "script run"),
