@@ -29,7 +29,7 @@ so any Markdown editor can read and edit them.
 ## Settings
 
 ```toml
-[notes]
+[note]
 dir = "~/Notes"   # default; a leading "~/" is your home folder
 ```
 

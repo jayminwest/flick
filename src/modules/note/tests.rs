@@ -59,7 +59,7 @@ fn content(dir: &Path, name: &str) -> String {
 
 /// A module on the folder `dir` names, over a fake home folder.
 fn configured(dir: &str) -> Notes {
-    let config = format!("[notes]\ndir = \"{dir}\"");
+    let config = format!("[note]\ndir = \"{dir}\"");
     let mut m = Notes {
         env: Env {
             home: Some(PathBuf::from("/Users/me")),
@@ -70,7 +70,7 @@ fn configured(dir: &str) -> Notes {
         dir: PathBuf::new(),
         listed: vec![],
     };
-    let table = parse(&config).unwrap().section("notes").unwrap().unwrap();
+    let table = parse(&config).unwrap().section("note").unwrap().unwrap();
     m.configure(&table).unwrap();
     m
 }
@@ -126,9 +126,9 @@ fn the_folder_is_the_setting_with_a_leading_home() {
 
 #[test]
 fn an_empty_folder_is_a_config_error() {
-    let table = parse("[notes]\ndir = \" \"").unwrap().section("notes").unwrap().unwrap();
+    let table = parse("[note]\ndir = \" \"").unwrap().section("note").unwrap().unwrap();
     let mut m = Notes::default();
-    assert_eq!(m.configure(&table).unwrap_err(), "[notes]: dir must be a folder");
+    assert_eq!(m.configure(&table).unwrap_err(), "[note]: dir must be a folder");
 }
 
 #[test]
@@ -330,5 +330,5 @@ fn the_verbs_list_append_and_name_a_path() {
 
 #[test]
 fn the_example_config_lists_every_key() {
-    crate::config::example::assert_documents::<Settings>("notes");
+    crate::config::example::assert_documents::<Settings>("note");
 }

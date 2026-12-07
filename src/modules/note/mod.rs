@@ -2,7 +2,7 @@
 //! the end of one. Ids are `note:append` (**Append Clipboard to Note**, which pushes view
 //! `append`), `note:open/<name>` (a note in root search), `note:to/<name>` (a row of view
 //! `append` for a note that exists) and `note:new/<name>` (its row for one that does not).
-//! Table `[notes]`: `dir`, the folder, default `~/Notes`.
+//! Table `[note]`: `dir`, the folder, default `~/Notes`.
 
 mod files;
 #[cfg(test)]
@@ -30,7 +30,7 @@ const NEW: &str = "new/";
 /// The word before a note name in root search.
 const KEYWORD: &str = "note";
 
-/// Table `[notes]`: `dir`, the folder notes live in.
+/// Table `[note]`: `dir`, the folder notes live in.
 #[derive(Deserialize)]
 #[serde(default, deny_unknown_fields)]
 struct Settings {
@@ -204,7 +204,7 @@ impl Module for Notes {
     fn configure(&mut self, table: &Section) -> Result<(), String> {
         let settings = table.get::<Settings>()?;
         if settings.dir.trim().is_empty() {
-            return Err("[notes]: dir must be a folder".into());
+            return Err("[note]: dir must be a folder".into());
         }
         self.dir = files::dir(&settings.dir, self.env.home.as_deref());
         self.listed = vec![];
@@ -303,6 +303,9 @@ impl Module for Notes {
 
     fn act(&mut self, id: &ItemId, key: &str, cx: &mut Cx) -> Outcome {
         let Some(name) = id.key().strip_prefix(OPEN) else { return Outcome::Stay(None) };
+        if !files::path(&self.dir, name).is_file() {
+            return Outcome::Stay(None);
+        }
         match key {
             "append" => self.append_clipboard(name, cx),
             "reveal" => self.reveal_note(name, cx),

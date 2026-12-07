@@ -463,7 +463,7 @@
 # --- note: plain Markdown notes in a folder. ⌘K on a clip → "Append to Note…", or "Append
 # Clipboard to Note" in root search, puts the copied text at the end of a note; "note <name>"
 # opens one. See docs/notes.md.
-#[notes]
+#[note]
 # The folder notes live in; a leading "~/" is your home folder. Made on the first append.
 #dir = "~/Notes"
 
