@@ -15,7 +15,7 @@ use std::path::PathBuf;
 use serde::Deserialize;
 
 use crate::config::Section;
-use crate::core::{Action, Cx, Icon, Item, ItemId, ListView, Module, Outcome, unknown_verb};
+use crate::core::{Action, Cx, Event, Icon, Item, ItemId, ListView, Module, Outcome, unknown_verb};
 use files::Note;
 use wire::Env;
 
@@ -48,13 +48,16 @@ pub struct Notes {
     env: Env,
     /// The folder, `~/` expanded.
     dir: PathBuf,
+    /// The notes, read when the launcher opens and when view `append` opens, so `items` and
+    /// `direct` never touch the disk (a root refresh runs on every keystroke).
+    notes: Vec<Note>,
 }
 
 impl Default for Notes {
     fn default() -> Self {
         let env = Env::default();
         let dir = files::dir(&Settings::default().dir, env.home.as_deref());
-        Notes { env, dir }
+        Notes { env, dir, notes: vec![] }
     }
 }
 
@@ -116,8 +119,13 @@ impl Notes {
     }
 
     /// The notes, newest written first.
-    fn notes(&self) -> Vec<Note> {
-        files::list(&self.dir)
+    fn notes(&self) -> &[Note] {
+        &self.notes
+    }
+
+    /// Read the folder again.
+    fn reread(&mut self) {
+        self.notes = files::list(&self.dir);
     }
 
     /// `raw` as a note name, or the error a bad one gets.
@@ -165,7 +173,8 @@ impl Notes {
         let words: Vec<&str> = args.iter().map(String::as_str).collect();
         match words.as_slice() {
             ["list"] => {
-                Ok(self.notes().iter().map(|n| n.name.as_str()).collect::<Vec<_>>().join("\n"))
+                let notes = files::list(&self.dir);
+                Ok(notes.iter().map(|n| n.name.as_str()).collect::<Vec<_>>().join("\n"))
             }
             ["append", name, text @ ..] => {
                 let name = Self::checked(name)?;
@@ -198,6 +207,7 @@ impl Module for Notes {
             return Err("[notes]: dir must be a folder".into());
         }
         self.dir = files::dir(&settings.dir, self.env.home.as_deref());
+        self.notes = vec![];
         Ok(())
     }
 
@@ -223,9 +233,13 @@ impl Module for Notes {
             .collect()
     }
 
-    /// View `append`: pick the note the clipboard goes to.
+    /// View `append`: pick the note the clipboard goes to. Opening it reads the folder again.
     fn open(&mut self, view: &str, _cx: &mut Cx) -> Option<ListView> {
-        (view == APPEND).then(|| ListView {
+        if view != APPEND {
+            return None;
+        }
+        self.reread();
+        Some(ListView {
             placeholder: "Append to which note?…".into(),
             footer: "Append Clipboard  ·  ↵ appends  ·  esc to go back".into(),
             empty: "Type a name for a new note".into(),
@@ -250,6 +264,14 @@ impl Module for Notes {
             ranked.insert(0, Self::new_item(&name));
         }
         view.items = ranked;
+    }
+
+    /// The launcher opened on root search: read the folder for `items` and `direct`.
+    fn on_event(&mut self, event: Event, _cx: &mut Cx) -> bool {
+        if event == Event::LauncherOpened {
+            self.reread();
+        }
+        false
     }
 
     fn activate(&mut self, id: &ItemId, cx: &mut Cx) -> Outcome {

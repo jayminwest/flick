@@ -88,6 +88,11 @@ fn rows(m: &mut Notes, query: &str) -> Vec<Item> {
     })
 }
 
+/// The launcher opened on root search: the module reads the folder for `items` and `direct`.
+fn opened(m: &mut Notes) {
+    test_cx("", |cx| m.on_event(Event::LauncherOpened, cx));
+}
+
 fn ids(items: &[Item]) -> Vec<String> {
     items.iter().map(|i| i.id.to_string()).collect()
 }
@@ -176,6 +181,9 @@ fn root_items_are_the_append_command_and_the_notes() {
     let dir = folder();
     write(&files::path(&dir, "Ideas"), "old\n");
     let mut m = notes(&dir);
+    // A root refresh reads no disk: the folder is read when the launcher opens.
+    assert_eq!(ids(&test_cx("", |cx| m.items(cx))), ["note:append"]);
+    opened(&mut m);
     let items = test_cx("", |cx| m.items(cx));
     assert_eq!(ids(&items), ["note:append", "note:open/Ideas"]);
     assert_eq!(items[0].title, "Append Clipboard to Note");
