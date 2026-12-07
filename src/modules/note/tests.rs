@@ -205,6 +205,15 @@ fn root_items_are_the_new_and_append_commands_and_the_notes() {
     assert_eq!((items[2].title.as_str(), items[2].subtitle.as_str()), ("Ideas", "Note"));
     assert_eq!(&*items[2].verb, "Edit Note");
     assert_eq!(items[2].keywords, ["note"]);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn note_and_a_name_puts_the_note_first() {
+    let dir = folder();
+    write(&files::path(&dir, "Ideas"), "old\n");
+    let mut m = notes(&dir);
+    launch(&mut m);
     // "note <name>" puts a note first, above the ranked results.
     let direct = test_cx("note ideas", |cx| m.direct(cx));
     assert_eq!(ids(&direct), ["note:open/Ideas"]);
@@ -252,22 +261,28 @@ fn enter_on_a_note_opens_the_form_that_reads_it() {
     assert!(matches!(out, Outcome::Form { module: "note", name } if name == "edit/Ideas"));
     // Enter no longer hands the file to another app.
     assert!(opened().is_empty());
-    // New Note opens the form that writes one.
-    let out = test_cx("", |cx| m.activate(&ItemId::new("note", NEW_NOTE), cx));
-    assert!(matches!(out, Outcome::Form { module: "note", name } if name == NEW_NOTE));
     // A note whose file went away says so and stays.
     let out = test_cx("", |cx| m.activate(&ItemId::new("note", "open/Gone"), cx));
     assert!(matches!(out, Outcome::Stay(Some(s)) if s == "No note \"Gone\""));
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn the_commands_open_their_form_and_view() {
+    let dir = folder();
+    let mut m = notes(&dir);
+    // New Note opens the form that writes one.
+    let out = test_cx("", |cx| m.activate(&ItemId::new("note", NEW_NOTE), cx));
+    assert!(matches!(out, Outcome::Form { module: "note", name } if name == NEW_NOTE));
     // The append command pushes the view.
     let out = test_cx("", |cx| m.activate(&ItemId::new("note", APPEND), cx));
     assert!(matches!(out, Outcome::Push(view) if view.is("note", APPEND)));
     let out = test_cx("", |cx| m.activate(&ItemId::new("note", "other"), cx));
     assert!(matches!(out, Outcome::Stay(None)));
-    std::fs::remove_dir_all(dir).unwrap();
 }
 
 #[test]
-fn the_new_note_form_writes_a_note() {
+fn the_new_note_form_has_a_title_and_a_body() {
     let dir = folder();
     let mut m = notes(&dir);
     let form = test_cx("", |cx| m.form("new", cx)).unwrap();
@@ -280,6 +295,13 @@ fn the_new_note_form_writes_a_note() {
     assert_eq!(form.fields[0].placeholder, "Note title");
     assert_eq!(form.fields[1].placeholder, "Write the note");
     assert_eq!(form.value("title"), Some(""));
+    assert!(test_cx("", |cx| m.form("other", cx)).is_none());
+}
+
+#[test]
+fn the_new_note_form_writes_a_note() {
+    let dir = folder();
+    let mut m = notes(&dir);
     // Submitting writes <title>.md with the body, making the folder.
     let form = form_with(&mut m, "new", &[" Ideas ", "first line\nsecond line\n"]);
     assert_eq!(test_cx("", |cx| m.submit(&form, cx)).unwrap(), "Saved note Ideas");
@@ -303,7 +325,6 @@ fn the_new_note_form_writes_a_note() {
         test_cx("", |cx| m.submit(&form, cx)).unwrap_err(),
         "note: \"a/b\" is not a note name"
     );
-    assert!(test_cx("", |cx| m.form("other", cx)).is_none());
     std::fs::remove_dir_all(dir).unwrap();
 }
 
@@ -391,6 +412,15 @@ fn the_note_actions_open_append_and_reveal_the_file() {
     let out = test_cx("", |cx| m.act(&id, "reveal", cx));
     assert!(matches!(out, Outcome::Hide));
     assert_eq!(revealed(), [files::path(&dir, "Ideas")]);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn a_gone_note_and_an_unknown_action_do_nothing() {
+    let dir = folder();
+    write(&files::path(&dir, "Ideas"), "old\n");
+    let mut m = notes(&dir);
+    let id = ItemId::new("note", "open/Ideas");
     // A note that is gone offers nothing, and an unknown action does nothing.
     let gone = ItemId::new("note", "open/Gone");
     assert!(test_cx("", |cx| m.actions(&gone, cx)).is_empty());
