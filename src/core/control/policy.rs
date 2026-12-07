@@ -11,9 +11,10 @@
 /// `sys tail`), pop a key window (`sys window`), move or focus this Mac's windows (`tile`), pop or drive the launcher (`drive`), run an extension with a
 /// request of the caller's choosing or spawn extensions at all (`ext open`, `ext call`,
 /// `ext refresh`: unlike `kota refresh` it has no rate limit), read the screen, write files
-/// or delete data that cannot come back (`task rm` drops the task's tracked time, `clip delete`
-/// a clip's text). Review this table when a module gains a verb with side effects. `remote` is
-/// handled apart: only `remote status` is allowed.
+/// or delete data that cannot come back (`task rm` drops the task's tracked time, `clip
+/// delete` a clip's text, `note append` writes a file in this Mac's notes folder). Review
+/// this table when a module gains a verb with side effects. `remote` is handled apart: only
+/// `remote status` is allowed.
 const NET_DENIED: &[(&str, &[&str])] = &[
     ("reload", &[]),
     ("flick", &["rebuild", "cancel"]),
@@ -23,6 +24,7 @@ const NET_DENIED: &[(&str, &[&str])] = &[
     ("capture", &[]),
     ("clip", &["delete"]),
     ("feedback", &["resolve"]),
+    ("note", &["append"]),
     ("task", &["rm"]),
     ("script", &["run"]),
     ("snippet", &["type"]),

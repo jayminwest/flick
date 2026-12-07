@@ -819,7 +819,8 @@ Protocol: `src/core/control.rs`. Server: `src/control/`. Client: `src/cli/`.
 - Network policy: `core::control::net_policy` is a deny table, not an allowlist. A network
   caller may not send `reload`, `flick rebuild|cancel`, `keys fire`, `app uninstall`,
   `quicklink add|remove`, `capture` (any verb), `clip delete` (a peer never takes a clip out
-  of this Mac's history), `feedback resolve`, `task rm`, `script run`,
+  of this Mac's history), `feedback resolve`, `note append` (a peer never writes a file in
+  this Mac's notes folder), `task rm`, `script run`,
   `message card press|focus`, `message chat` (a peer never pops a key window on this Mac or
   writes its snapshot), `message ask` (nor makes this Mac ssh a question to KOTA),
   `dictation` (any verb: a peer never starts the microphone) or

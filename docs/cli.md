@@ -14,6 +14,8 @@ flick clip get 42              # one clip's full text
 flick clip delete 42           # take that clip out of the history, for good
 flick window left-half         # any action from `flick window list`
 flick feedback add "Tab should complete paths"  # append to feedback.jsonl
+flick note append Ideas "the text"  # append to ~/Notes/Ideas.md (docs/notes.md)
+flick note list                # one note name per line, newest first
 flick message post --title KOTA "Done"  # show a message card (docs/message.md)
 flick reload                   # reload config.toml
 flick config example           # every config option, commented (no running Flick needed)
@@ -40,4 +42,4 @@ FLICK_HOST=mac-studio:7419 flick --json herdr ls
 flick --host mac-studio events # only with [remote] events = true there
 ```
 
-Each module's commands are in its own page: [extensions](extensions.md#command-line), [keys](keys.md), [activity](activity.md), [tasks](tasks.md), [herdr](herdr.md), [KOTA](kota.md), [system and fleet](sys.md), [dictation](dictation.md), [capture](capture.md), [feedback](feedback.md), [messages](message.md), [remote](remote.md), and [rebuild](install.md#rebuild-from-the-checkout).
+Each module's commands are in its own page: [extensions](extensions.md#command-line), [keys](keys.md), [activity](activity.md), [tasks](tasks.md), [herdr](herdr.md), [KOTA](kota.md), [system and fleet](sys.md), [dictation](dictation.md), [capture](capture.md), [feedback](feedback.md), [notes](notes.md), [messages](message.md), [remote](remote.md), and [rebuild](install.md#rebuild-from-the-checkout).

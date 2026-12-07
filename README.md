@@ -77,7 +77,7 @@ The script builds `~/Applications/Flick.app` and starts it. Press `⌥⇧Space` 
 - [Install and update](docs/install.md)
 - [Configuration](docs/configuration.md): config file, hotkeys, quicklinks, launcher keys
 - [Command line](docs/cli.md)
-- Modules: [Script commands](docs/scripts.md) · [Extensions](docs/extensions.md) · [Key triggers](docs/keys.md) · [Activity](docs/activity.md) · [Tasks](docs/tasks.md) · [Herdr](docs/herdr.md) · [Capture](docs/capture.md) · [Feedback](docs/feedback.md) · [Messages](docs/message.md) · [Dictation](docs/dictation.md) · [KOTA](docs/kota.md) · [System and fleet](docs/sys.md) · [Remote access](docs/remote.md)
+- Modules: [Script commands](docs/scripts.md) · [Extensions](docs/extensions.md) · [Key triggers](docs/keys.md) · [Activity](docs/activity.md) · [Tasks](docs/tasks.md) · [Herdr](docs/herdr.md) · [Capture](docs/capture.md) · [Feedback](docs/feedback.md) · [Notes](docs/notes.md) · [Messages](docs/message.md) · [Dictation](docs/dictation.md) · [KOTA](docs/kota.md) · [System and fleet](docs/sys.md) · [Remote access](docs/remote.md)
 - [How it works](docs/how-it-works.md) and [ARCHITECTURE.md](ARCHITECTURE.md)
 
 Flick keeps its data in `~/Library/Application Support/Flick/flick.db` and sends nothing over the network except what you configure: HTTP requests as key triggers, shell commands as key triggers or script commands, the checks and ssh calls of `[kota]` and `[[sys.machine]]`, the ssh calls of the `[message]` KOTA chat and `action_command`, and the curl requests of `[[llm.servers]]`. An extension (`[[ext.extensions]]`) is your own program: it does what you wrote it to do. It listens on the network only when you turn on [remote access](docs/remote.md), and then only on Tailscale addresses.
