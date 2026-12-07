@@ -190,6 +190,9 @@ fn network_callers_are_refused_side_effecting_requests() {
         (&["clip", "delete", "1"], "clip delete"),
         (&["clip", "delete"], "clip delete"),
         (&["feedback", "resolve", "x"], "feedback resolve"),
+        // A peer must not write a file in this Mac's notes folder (flick-6bc1).
+        (&["note", "append", "Ideas", "text"], "note append"),
+        (&["note", "append"], "note append"),
         (&["task", "rm", "3"], "task rm"),
         (&["script", "run", "Lock"], "script run"),
         (&["message", "card", "press", "c1", "ok"], "message card press"),

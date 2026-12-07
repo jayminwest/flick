@@ -62,6 +62,7 @@ modules! {
         mod rebuild => "flick", rebuild::Rebuild::default;
         mod capture => "capture", capture::Capture::default;
         mod feedback => "feedback", feedback::Feedback::default;
+        mod note => "note", note::Notes::default;
         mod message => "message", message::Inbox::default;
         mod remote => "remote", || remote::Remote::new(crate::control::net::HOOKS);
         mod help => "help", || help::Help::new(opt_in_off(config));

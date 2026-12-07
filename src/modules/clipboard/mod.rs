@@ -22,6 +22,14 @@ fn relative_time(ts: i64) -> String {
     }
 }
 
+/// Put `text` on the pasteboard. A unit test would clobber the real clipboard, so there it
+/// does nothing (the tests pin the outcome, not the pasteboard).
+fn copy_to_pasteboard(text: &str) {
+    if !cfg!(test) {
+        pasteboard::set_text(text);
+    }
+}
+
 impl Module for Clipboard {
     fn id(&self) -> &'static str {
         "clip"
@@ -69,7 +77,7 @@ impl Module for Clipboard {
         let Some(text) = id.key().parse().ok().and_then(|id| cx.store.clip_text(id)) else {
             return Outcome::Stay(None);
         };
-        pasteboard::set_text(&text);
+        copy_to_pasteboard(&text);
         cx.hide();
         // Give focus a moment to return to the previous app, then paste there.
         if ax::ensure_trusted() {
@@ -78,18 +86,32 @@ impl Module for Clipboard {
         Outcome::Hide
     }
 
-    /// ⌘K on a clip: **Delete from History** takes it out of the history, e.g. a secret that
-    /// was copied.
+    /// ⌘K on a clip: **Append to Note…** puts the clip on the pasteboard and pushes the note
+    /// module's `append` view (by name: the modules never import each other), and **Delete
+    /// from History** takes it out of the history, e.g. a secret that was copied.
     fn actions(&mut self, id: &ItemId, cx: &mut Cx) -> Vec<Action> {
         let exists = id.key().parse::<i64>().is_ok_and(|n| cx.store.clip_text(n).is_some());
         if !exists {
             return vec![];
         }
-        vec![Action::new("delete", "Delete from History", Icon::symbol("trash"))]
+        vec![
+            Action::new("append-note", "Append to Note…", Icon::symbol("note.text")),
+            Action::new("delete", "Delete from History", Icon::symbol("trash")),
+        ]
     }
 
     fn act(&mut self, id: &ItemId, key: &str, cx: &mut Cx) -> Outcome {
-        match (key, id.key().parse::<i64>().ok()) {
+        let clip = id.key().parse::<i64>().ok();
+        match (key, clip) {
+            // The note module reads the pasteboard: a clip's text reaches a note without the
+            // two modules knowing each other.
+            ("append-note", Some(clip)) => match cx.store.clip_text(clip) {
+                Some(text) => {
+                    copy_to_pasteboard(&text);
+                    Outcome::Push(ListView::new("note", "append"))
+                }
+                None => Outcome::Stay(None),
+            },
             ("delete", Some(clip)) if cx.store.delete_clip(clip) => {
                 Outcome::Stay(Some("Clip deleted".into()))
             }
@@ -189,9 +211,11 @@ mod tests {
             cx.store.add_clip("secret");
             let item = ItemId::new("clip", cx.store.clips()[0].id);
             let actions = Clipboard.actions(&item, cx);
-            assert_eq!(actions.len(), 1);
-            let (key, title) = (&*actions[0].key, actions[0].title.as_str());
-            assert_eq!((key, title), ("delete", "Delete from History"));
+            assert_eq!(actions.len(), 2);
+            let keys: Vec<&str> = actions.iter().map(|a| &*a.key).collect();
+            let titles: Vec<&str> = actions.iter().map(|a| a.title.as_str()).collect();
+            assert_eq!(keys, ["append-note", "delete"]);
+            assert_eq!(titles, ["Append to Note…", "Delete from History"]);
             assert!(matches!(
                 Clipboard.act(&item, "delete", cx),
                 Outcome::Stay(Some(s)) if s == "Clip deleted"
@@ -201,6 +225,22 @@ mod tests {
             assert!(Clipboard.actions(&item, cx).is_empty());
             assert!(matches!(Clipboard.act(&item, "delete", cx), Outcome::Stay(None)));
             assert!(matches!(Clipboard.act(&item, "paste", cx), Outcome::Stay(None)));
+        });
+    }
+
+    #[test]
+    fn append_to_note_pushes_the_note_modules_view() {
+        test_cx("", |cx| {
+            cx.store.migrate("clip", MIGRATIONS).unwrap();
+            cx.store.add_clip("text to keep");
+            let item = ItemId::new("clip", cx.store.clips()[0].id);
+            // The clip goes on the pasteboard and the note module's `append` view opens: the
+            // two modules meet through the view name, never an import.
+            let out = Clipboard.act(&item, "append-note", cx);
+            assert!(matches!(out, Outcome::Push(view) if view.is("note", "append")));
+            // A clip that is gone pushes nothing.
+            cx.store.delete_clip(cx.store.clips()[0].id);
+            assert!(matches!(Clipboard.act(&item, "append-note", cx), Outcome::Stay(None)));
         });
     }
 }
