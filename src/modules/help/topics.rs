@@ -56,7 +56,7 @@ pub const TOPICS: [Topic; 27] = [
     topic("keys", "Key Triggers", "Caps Lock as Hyper, and key chords that run an action. Set them up in [keys].", "keyboard", "keys.md"),
     topic("dictation", "Dictation", "Hold the dictation chord, speak, release: the text goes into the focused field. Runs on this Mac only.", "mic", "dictation.md"),
     topic("feedback", "Feedback", "Type fb <text> to save a note about Flick. Recent Feedback lists your notes.", "text.bubble", "feedback.md"),
-    topic("notes", "Notes", "⌘K a clip → Append to Note…, or Append Clipboard to Note from search: the copied text goes at the end of a Markdown note. note <name> opens one.", "note.text", "notes.md"),
+    topic("notes", "Notes", "New Note writes a Markdown note in the launcher: ⌘↵ saves. ↵ on a note reads and edits it; ⌘K opens it in another app. ⌘K a clip → Append to Note….", "note.text", "notes.md"),
     topic("message", "Messages and Cards", "Agents such as KOTA post messages and cards to a corner. card_hotkey moves the keyboard into the newest card.", "bubble.left.and.bubble.right", "message.md"),
     topic("chat", "KOTA Chat", "chat_hotkey opens a chat with KOTA. ⌘N new thread, ⌘[ ⌘] switch, ⌘⇧V clipboard, ⌘⇧S screenshot.", "bubble.left.and.text.bubble.right", "message.md#chat"),
     topic("llm", "Local Model Chat", "Chat with models on your own servers: add [[llm.servers]], then open Local Model Chat. ⌘. stops a reply.", "brain", "local-llm.md"),

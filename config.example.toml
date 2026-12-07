@@ -460,11 +460,12 @@
 # Opens a feedback field; unset by default.
 #hotkey = "cmd+ctrl+alt+shift+KeyF"
 
-# --- note: plain Markdown notes in a folder. ⌘K on a clip → "Append to Note…", or "Append
-# Clipboard to Note" in root search, puts the copied text at the end of a note; "note <name>"
-# opens one. See docs/notes.md.
+# --- note: plain Markdown notes in a folder. "New Note" writes one in the launcher and Enter
+# on a note reads and edits it; ⌘K on a clip → "Append to Note…", or "Append Clipboard to Note"
+# in root search, puts the copied text at the end of a note. See docs/notes.md.
 #[note]
-# The folder notes live in; a leading "~/" is your home folder. Made on the first append.
+# The folder notes live in; a leading "~/" is your home folder. Made on the first write or
+# append.
 #dir = "~/Notes"
 
 # --- message: a small corner card for messages a peer posts ("flick --host <this Mac>

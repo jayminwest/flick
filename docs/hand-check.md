@@ -25,8 +25,9 @@ rest first, then ask for a hand check of only what this list names.
   clip can be added to it. The ⌘K **Delete from History** action on a real clip, and the
   refreshed list it leaves behind, need the owner (flick-69ed).
 - Notes: a driven instance's pasteboard writes and file opens do nothing, so appending a real
-  clip to a note, opening a note in the default app and **Reveal in Finder** need the owner
-  ([notes.md](notes.md#manual-tests), flick-6bc1).
+  clip to a note, **Open in Default App** and **Reveal in Finder** need the owner
+  ([notes.md](notes.md#manual-tests), flick-6bc1). A form typed there does write the file, so
+  point `[note] dir` at a scratch folder first.
 - The tailnet: a driven instance serves network peers on loopback only (`localhost`, see
   [drive.md](drive.md#a-network-peer-a-simulator)), never over Tailscale. Real peers on
   other Macs, `tailscale whois` and the Tailscale addresses are [remote](remote.md) manual

@@ -81,9 +81,7 @@ pub fn list(dir: &Path) -> Vec<Note> {
 /// `name` must be one [`name`] returned: a name that could leave the folder or hide the file
 /// is refused.
 pub fn append(dir: &Path, name: &str, text: &str) -> Result<(), String> {
-    if name.trim().is_empty() || name.starts_with('.') || name.contains('/') {
-        return Err(format!("note: \"{name}\" is not a note name"));
-    }
+    check(name)?;
     let file = path(dir, name);
     fs::create_dir_all(dir).map_err(|e| format!("note: cannot make the notes folder: {e}"))?;
     let old = match fs::read_to_string(&file) {
@@ -103,4 +101,60 @@ pub fn appended(old: &str, text: &str) -> String {
         return format!("{text}\n");
     }
     format!("{old}\n\n{text}\n")
+}
+
+/// The text of note `name`, or `None` when there is no such note.
+pub fn read(dir: &Path, name: &str) -> Option<String> {
+    fs::read_to_string(path(dir, name)).ok()
+}
+
+/// Write `text` as the whole of note `name`, replacing the file that is there. The folder is
+/// made when it is missing. `name` must be one [`name`] returned.
+pub fn write(dir: &Path, name: &str, text: &str) -> Result<(), String> {
+    check(name)?;
+    fs::create_dir_all(dir).map_err(|e| format!("note: cannot make the notes folder: {e}"))?;
+    fs::write(path(dir, name), text).map_err(|e| format!("note: cannot write {name}: {e}"))
+}
+
+/// Create note `name` with `text`. A note of that name that is already there is left alone
+/// and refused.
+pub fn create(dir: &Path, name: &str, text: &str) -> Result<(), String> {
+    if path(dir, name).is_file() {
+        return Err(exists(name));
+    }
+    write(dir, name, text)
+}
+
+/// Give note `old` the name `new` and the text `text`. A new name another note has is refused
+/// before anything is written; a name that only changes case is the same file, so it is not
+/// refused.
+pub fn rewrite(dir: &Path, old: &str, new: &str, text: &str) -> Result<(), String> {
+    check(old)?;
+    check(new)?;
+    let file = path(dir, old);
+    if !file.is_file() {
+        return Err(format!("No note \"{old}\""));
+    }
+    if new != old {
+        let target = path(dir, new);
+        if target.is_file() && !new.eq_ignore_ascii_case(old) {
+            return Err(exists(new));
+        }
+        fs::rename(&file, &target).map_err(|e| format!("note: cannot rename {old}: {e}"))?;
+    }
+    write(dir, new, text)
+}
+
+/// `name` as a note name, or the error a name that could leave the folder or hide the file
+/// gets.
+fn check(name: &str) -> Result<(), String> {
+    if name.trim().is_empty() || name.starts_with('.') || name.contains('/') {
+        return Err(format!("note: \"{name}\" is not a note name"));
+    }
+    Ok(())
+}
+
+/// The error a note name that another note already has gets.
+fn exists(name: &str) -> String {
+    format!("A note named \"{name}\" already exists")
 }
