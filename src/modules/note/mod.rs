@@ -50,14 +50,14 @@ pub struct Notes {
     dir: PathBuf,
     /// The notes, read when the launcher opens and when view `append` opens, so `items` and
     /// `direct` never touch the disk (a root refresh runs on every keystroke).
-    notes: Vec<Note>,
+    listed: Vec<Note>,
 }
 
 impl Default for Notes {
     fn default() -> Self {
         let env = Env::default();
         let dir = files::dir(&Settings::default().dir, env.home.as_deref());
-        Notes { env, dir, notes: vec![] }
+        Notes { env, dir, listed: vec![] }
     }
 }
 
@@ -120,12 +120,12 @@ impl Notes {
 
     /// The notes, newest written first.
     fn notes(&self) -> &[Note] {
-        &self.notes
+        &self.listed
     }
 
     /// Read the folder again.
     fn reread(&mut self) {
-        self.notes = files::list(&self.dir);
+        self.listed = files::list(&self.dir);
     }
 
     /// `raw` as a note name, or the error a bad one gets.
@@ -207,7 +207,7 @@ impl Module for Notes {
             return Err("[notes]: dir must be a folder".into());
         }
         self.dir = files::dir(&settings.dir, self.env.home.as_deref());
-        self.notes = vec![];
+        self.listed = vec![];
         Ok(())
     }
 
