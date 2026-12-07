@@ -1,9 +1,12 @@
-//! Module `note`: plain Markdown notes in a folder, and the append that puts copied text at
-//! the end of one. Ids are `note:append` (**Append Clipboard to Note**, which pushes view
-//! `append`), `note:open/<name>` (a note in root search), `note:to/<name>` (a row of view
-//! `append` for a note that exists) and `note:new/<name>` (its row for one that does not).
-//! Table `[note]`: `dir`, the folder, default `~/Notes`.
+//! Module `note`: plain Markdown notes in a folder, the append that puts copied text at the
+//! end of one, and the forms that write and edit a note in the launcher panel. Ids are
+//! `note:new` (**New Note**, whose Enter opens form `new`), `note:append` (**Append Clipboard
+//! to Note**, which pushes view `append`), `note:open/<name>` (a note in root search, whose
+//! Enter opens form `edit/<name>`), `note:to/<name>` (a row of view `append` for a note that
+//! exists) and `note:new/<name>` (its row for one that does not). Table `[note]`: `dir`, the
+//! folder, default `~/Notes`.
 
+mod editor;
 mod files;
 #[cfg(test)]
 mod tests;
@@ -15,10 +18,14 @@ use std::path::PathBuf;
 use serde::Deserialize;
 
 use crate::config::Section;
-use crate::core::{Action, Cx, Event, Icon, Item, ItemId, ListView, Module, Outcome, unknown_verb};
+use crate::core::{
+    Action, Cx, Event, Form, Icon, Item, ItemId, ListView, Module, Outcome, unknown_verb,
+};
 use files::Note;
 use wire::Env;
 
+/// The root command: write a new note in form `new`.
+const NEW_NOTE: &str = "new";
 /// View `append`: pick the note the clipboard goes to.
 const APPEND: &str = "append";
 /// Root note items: `open/<name>`.
@@ -62,6 +69,21 @@ impl Default for Notes {
 }
 
 impl Notes {
+    /// The root command: write a note in the launcher panel.
+    fn new_note_item() -> Item {
+        Item {
+            subtitle: "Notes".into(),
+            accessory: "Command".into(),
+            keywords: vec![KEYWORD.into(), "new".into()],
+            ..Item::new(
+                ItemId::new("note", NEW_NOTE),
+                "New Note",
+                "Write Note",
+                Icon::symbol("square.and.pencil"),
+            )
+        }
+    }
+
     /// The root command: append the clipboard to a note.
     fn append_item() -> Item {
         Item {
@@ -77,7 +99,7 @@ impl Notes {
         }
     }
 
-    /// The root item of note `note`: Enter opens it.
+    /// The root item of note `note`: Enter reads and edits it.
     fn note_item(note: &Note) -> Item {
         let name = &note.name;
         Item {
@@ -86,7 +108,7 @@ impl Notes {
             ..Item::new(
                 ItemId::new("note", format!("{OPEN}{name}")),
                 name.clone(),
-                "Open Note",
+                "Edit Note",
                 Icon::symbol("doc.plaintext"),
             )
         }
@@ -211,14 +233,14 @@ impl Module for Notes {
         Ok(())
     }
 
-    /// The append command, then one item per note.
+    /// The New Note and append commands, then one item per note.
     fn items(&mut self, _cx: &mut Cx) -> Vec<Item> {
-        let mut items = vec![Self::append_item()];
+        let mut items = vec![Self::new_note_item(), Self::append_item()];
         items.extend(self.notes().iter().map(Self::note_item));
         items
     }
 
-    /// "note <name>" opens that note, above the ranked results.
+    /// "note <name>" puts that note first, above the ranked results.
     fn direct(&mut self, cx: &mut Cx) -> Vec<Item> {
         let Some((keyword, rest)) = cx.query.split_once(' ') else { return vec![] };
         if keyword != KEYWORD {
@@ -274,13 +296,21 @@ impl Module for Notes {
         false
     }
 
+    /// New Note opens the form that writes a note; Enter on a note opens the form that reads
+    /// and rewrites it.
     fn activate(&mut self, id: &ItemId, cx: &mut Cx) -> Outcome {
         let key = id.key();
+        if key == NEW_NOTE {
+            return Outcome::Form { module: "note", name: editor::NEW_FORM.into() };
+        }
         if key == APPEND {
             return Outcome::Push(ListView::new("note", APPEND));
         }
         if let Some(name) = key.strip_prefix(OPEN) {
-            return self.open_note(name, cx);
+            if !files::path(&self.dir, name).is_file() {
+                return Outcome::Stay(Some(format!("No note \"{name}\"")));
+            }
+            return Outcome::Form { module: "note", name: format!("{}{name}", editor::EDIT) };
         }
         if let Some(name) = key.strip_prefix(TO).or_else(|| key.strip_prefix(NEW)) {
             return self.append_clipboard(name, cx);
@@ -288,14 +318,23 @@ impl Module for Notes {
         Outcome::Stay(None)
     }
 
-    /// ⌘K on a note: **Append Clipboard** puts the clipboard at its end at once, **Reveal in
-    /// Finder** shows the file.
+    fn form(&mut self, name: &str, _cx: &mut Cx) -> Option<Form> {
+        self.editor_form(name)
+    }
+
+    fn submit(&mut self, form: &Form, _cx: &mut Cx) -> Result<String, String> {
+        self.submit_form(form)
+    }
+
+    /// ⌘K on a note: **Open in Default App** hands the file to macOS, **Append Clipboard** puts
+    /// the clipboard at its end at once, **Reveal in Finder** shows the file.
     fn actions(&mut self, id: &ItemId, _cx: &mut Cx) -> Vec<Action> {
         let Some(name) = id.key().strip_prefix(OPEN) else { return vec![] };
         if !files::path(&self.dir, name).is_file() {
             return vec![];
         }
         vec![
+            Action::new("open", "Open in Default App", Icon::symbol("arrow.up.forward.app")),
             Action::new("append", "Append Clipboard", Icon::symbol("doc.badge.plus")),
             Action::new("reveal", "Reveal in Finder", Icon::symbol("folder")),
         ]
@@ -307,6 +346,7 @@ impl Module for Notes {
             return Outcome::Stay(None);
         }
         match key {
+            "open" => self.open_note(name, cx),
             "append" => self.append_clipboard(name, cx),
             "reveal" => self.reveal_note(name, cx),
             _ => Outcome::Stay(None),

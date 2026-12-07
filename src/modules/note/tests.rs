@@ -80,6 +80,15 @@ fn notes(dir: &Path) -> Notes {
     configured(&dir.display().to_string())
 }
 
+/// Form `name` with its fields set to `values`, in field order.
+fn form_with(m: &mut Notes, name: &str, values: &[&str]) -> Form {
+    let mut form = test_cx("", |cx| m.form(name, cx)).unwrap();
+    for (i, value) in values.iter().enumerate() {
+        form.set_value(i, *value);
+    }
+    form
+}
+
 /// The rows of view `append` for `query`.
 fn rows(m: &mut Notes, query: &str) -> Vec<Item> {
     test_cx(query, |cx| {
@@ -178,20 +187,25 @@ fn appending_creates_the_folder_and_the_note() {
 }
 
 #[test]
-fn root_items_are_the_append_command_and_the_notes() {
+fn root_items_are_the_new_and_append_commands_and_the_notes() {
     let dir = folder();
     write(&files::path(&dir, "Ideas"), "old\n");
     let mut m = notes(&dir);
     // A root refresh reads no disk: the folder is read when the launcher opens.
-    assert_eq!(ids(&test_cx("", |cx| m.items(cx))), ["note:append"]);
+    assert_eq!(ids(&test_cx("", |cx| m.items(cx))), ["note:new", "note:append"]);
     launch(&mut m);
     let items = test_cx("", |cx| m.items(cx));
-    assert_eq!(ids(&items), ["note:append", "note:open/Ideas"]);
-    assert_eq!(items[0].title, "Append Clipboard to Note");
+    assert_eq!(ids(&items), ["note:new", "note:append", "note:open/Ideas"]);
+    assert_eq!(items[0].title, "New Note");
+    assert_eq!(&*items[0].verb, "Write Note");
+    assert_eq!(items[0].keywords, ["note", "new"]);
     assert_eq!((items[0].subtitle.as_str(), items[0].accessory.as_str()), ("Notes", "Command"));
-    assert_eq!((items[1].title.as_str(), items[1].subtitle.as_str()), ("Ideas", "Note"));
-    assert_eq!(items[1].keywords, ["note"]);
-    // "note <name>" opens a note, above the ranked results.
+    assert_eq!(items[1].title, "Append Clipboard to Note");
+    assert_eq!((items[1].subtitle.as_str(), items[1].accessory.as_str()), ("Notes", "Command"));
+    assert_eq!((items[2].title.as_str(), items[2].subtitle.as_str()), ("Ideas", "Note"));
+    assert_eq!(&*items[2].verb, "Edit Note");
+    assert_eq!(items[2].keywords, ["note"]);
+    // "note <name>" puts a note first, above the ranked results.
     let direct = test_cx("note ideas", |cx| m.direct(cx));
     assert_eq!(ids(&direct), ["note:open/Ideas"]);
     assert_eq!(ids(&test_cx("note IDEAS", |cx| m.direct(cx))), ["note:open/Ideas"]);
@@ -229,14 +243,18 @@ fn the_append_view_lists_notes_and_offers_a_new_one() {
 }
 
 #[test]
-fn enter_opens_a_note_in_the_default_app() {
+fn enter_on_a_note_opens_the_form_that_reads_it() {
     let dir = folder();
     write(&files::path(&dir, "Ideas"), "old\n");
     let mut m = notes(&dir);
     forget_calls();
     let out = test_cx("", |cx| m.activate(&ItemId::new("note", "open/Ideas"), cx));
-    assert!(matches!(out, Outcome::Hide));
-    assert_eq!(opened(), [files::path(&dir, "Ideas")]);
+    assert!(matches!(out, Outcome::Form { module: "note", name } if name == "edit/Ideas"));
+    // Enter no longer hands the file to another app.
+    assert!(opened().is_empty());
+    // New Note opens the form that writes one.
+    let out = test_cx("", |cx| m.activate(&ItemId::new("note", NEW_NOTE), cx));
+    assert!(matches!(out, Outcome::Form { module: "note", name } if name == NEW_NOTE));
     // A note whose file went away says so and stays.
     let out = test_cx("", |cx| m.activate(&ItemId::new("note", "open/Gone"), cx));
     assert!(matches!(out, Outcome::Stay(Some(s)) if s == "No note \"Gone\""));
@@ -245,6 +263,85 @@ fn enter_opens_a_note_in_the_default_app() {
     assert!(matches!(out, Outcome::Push(view) if view.is("note", APPEND)));
     let out = test_cx("", |cx| m.activate(&ItemId::new("note", "other"), cx));
     assert!(matches!(out, Outcome::Stay(None)));
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn the_new_note_form_writes_a_note() {
+    let dir = folder();
+    let mut m = notes(&dir);
+    let form = test_cx("", |cx| m.form("new", cx)).unwrap();
+    let keys: Vec<&str> = form.fields.iter().map(|f| &*f.key).collect();
+    assert_eq!(keys, ["title", "body"]);
+    assert_eq!((form.title.as_str(), form.submit_label.as_str()), ("New Note", "Save Note"));
+    assert_eq!(form.submit_hint(), "Save Note  ⌘↵");
+    assert!(form.fields[0].required && !form.fields[0].multiline);
+    assert!(form.fields[1].multiline && !form.fields[1].required);
+    assert_eq!(form.fields[0].placeholder, "Note title");
+    assert_eq!(form.fields[1].placeholder, "Write the note");
+    assert_eq!(form.value("title"), Some(""));
+    // Submitting writes <title>.md with the body, making the folder.
+    let form = form_with(&mut m, "new", &[" Ideas ", "first line\nsecond line\n"]);
+    assert_eq!(test_cx("", |cx| m.submit(&form, cx)).unwrap(), "Saved note Ideas");
+    assert_eq!(content(&dir, "Ideas"), "first line\nsecond line\n");
+    // The note is a root item at once, without the launcher opening again.
+    assert_eq!(ids(&test_cx("", |cx| m.items(cx))), ["note:new", "note:append", "note:open/Ideas"]);
+    // An empty body is a note with no text.
+    let form = form_with(&mut m, "new", &["Blank", ""]);
+    assert_eq!(test_cx("", |cx| m.submit(&form, cx)).unwrap(), "Saved note Blank");
+    assert_eq!(content(&dir, "Blank"), "");
+    // A name a note already has is refused, and the file keeps its text.
+    let form = form_with(&mut m, "new", &["Ideas", "clobber"]);
+    assert_eq!(
+        test_cx("", |cx| m.submit(&form, cx)).unwrap_err(),
+        "A note named \"Ideas\" already exists"
+    );
+    assert_eq!(content(&dir, "Ideas"), "first line\nsecond line\n");
+    // A title that is not a note name never reaches the disk.
+    let form = form_with(&mut m, "new", &["a/b", "x"]);
+    assert_eq!(
+        test_cx("", |cx| m.submit(&form, cx)).unwrap_err(),
+        "note: \"a/b\" is not a note name"
+    );
+    assert!(test_cx("", |cx| m.form("other", cx)).is_none());
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn the_edit_form_rewrites_and_renames_the_note() {
+    let dir = folder();
+    write(&files::path(&dir, "Ideas"), "one\ntwo\n");
+    write(&files::path(&dir, "Plans"), "plans\n");
+    let mut m = notes(&dir);
+    let form = test_cx("", |cx| m.form("edit/Ideas", cx)).unwrap();
+    assert_eq!((form.title.as_str(), form.submit_label.as_str()), ("Edit Note", "Save Note"));
+    assert_eq!((form.value("title"), form.value("body")), (Some("Ideas"), Some("one\ntwo\n")));
+    // The body is written back to the same file.
+    let form = form_with(&mut m, "edit/Ideas", &["Ideas", "one\nthree\n"]);
+    assert_eq!(test_cx("", |cx| m.submit(&form, cx)).unwrap(), "Saved note Ideas");
+    assert_eq!(content(&dir, "Ideas"), "one\nthree\n");
+    // A new, free title moves the file and keeps its text.
+    let form = form_with(&mut m, "edit/Ideas", &["  Trip  ", "one\nthree\n"]);
+    assert_eq!(test_cx("", |cx| m.submit(&form, cx)).unwrap(), "Saved note Trip");
+    assert_eq!(content(&dir, "Trip"), "one\nthree\n");
+    assert!(!files::path(&dir, "Ideas").exists());
+    // A title another note has is refused: nothing is moved or written.
+    let form = form_with(&mut m, "edit/Trip", &["Plans", "clobber"]);
+    assert_eq!(
+        test_cx("", |cx| m.submit(&form, cx)).unwrap_err(),
+        "A note named \"Plans\" already exists"
+    );
+    assert_eq!(content(&dir, "Plans"), "plans\n");
+    assert_eq!(content(&dir, "Trip"), "one\nthree\n");
+    // A title that only changes the case is the same file, so it is written, not refused.
+    let form = form_with(&mut m, "edit/Trip", &["trip", "case"]);
+    assert_eq!(test_cx("", |cx| m.submit(&form, cx)).unwrap(), "Saved note trip");
+    assert_eq!(files::read(&dir, "trip").as_deref(), Some("case"));
+    // A note that went away while its form was open is refused, and one that is gone has none.
+    let form = test_cx("", |cx| m.form("edit/Plans", cx)).unwrap();
+    std::fs::remove_file(files::path(&dir, "Plans")).unwrap();
+    assert_eq!(test_cx("", |cx| m.submit(&form, cx)).unwrap_err(), "No note \"Plans\"");
+    assert!(test_cx("", |cx| m.form("edit/Plans", cx)).is_none());
     std::fs::remove_dir_all(dir).unwrap();
 }
 
@@ -272,7 +369,7 @@ fn appending_writes_the_clipboard_to_the_note() {
 }
 
 #[test]
-fn the_note_actions_append_the_clipboard_and_reveal_the_file() {
+fn the_note_actions_open_append_and_reveal_the_file() {
     let dir = folder();
     write(&files::path(&dir, "Ideas"), "old\n");
     let mut m = notes(&dir);
@@ -282,8 +379,12 @@ fn the_note_actions_append_the_clipboard_and_reveal_the_file() {
     let actions = test_cx("", |cx| m.actions(&id, cx));
     let keys: Vec<&str> = actions.iter().map(|a| &*a.key).collect();
     let titles: Vec<&str> = actions.iter().map(|a| a.title.as_str()).collect();
-    assert_eq!(keys, ["append", "reveal"]);
-    assert_eq!(titles, ["Append Clipboard", "Reveal in Finder"]);
+    assert_eq!(keys, ["open", "append", "reveal"]);
+    assert_eq!(titles, ["Open in Default App", "Append Clipboard", "Reveal in Finder"]);
+    // Open in Default App is what Enter used to do: the file goes to the app macOS picks.
+    let out = test_cx("", |cx| m.act(&id, "open", cx));
+    assert!(matches!(out, Outcome::Hide));
+    assert_eq!(opened(), [files::path(&dir, "Ideas")]);
     let out = test_cx("", |cx| m.act(&id, "append", cx));
     assert!(matches!(out, Outcome::Hide));
     assert_eq!(content(&dir, "Ideas"), "old\n\nmore\n");
